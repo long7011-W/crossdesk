@@ -1,6 +1,6 @@
 set_project("crossdesk_identity_sync_fixture")
 set_xmakever("3.1.1")
-set_languages("c++20")
+set_languages("c++17")
 set_runtimes("MT")
 add_rules("mode.release", "mode.debug")
 add_requires("nlohmann_json 3.11.3", "openssl3 3.3.2", "asio 1.32.0", "spdlog 1.14.1", "libyuv")
