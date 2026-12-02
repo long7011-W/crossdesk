@@ -44,7 +44,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Fixture build failed' }
       - name: Verify real administrator and SYSTEM snapshot synchronization
         run: |
-          $exe=Join-Path $env:GITHUB_WORKSPACE '.github/identity-sync/build/windows/x64/release/identity_sync_fixture.exe'
+          $exe=Join-Path $env:GITHUB_WORKSPACE '.github/identity-sync/bin/identity_sync_fixture.exe'
           & ./.github/identity-sync/run-ci.ps1 -FixtureExe $exe
           if ($LASTEXITCODE -ne 0) { throw 'Identity synchronization failed' }
       - name: Upload sanitized component results
