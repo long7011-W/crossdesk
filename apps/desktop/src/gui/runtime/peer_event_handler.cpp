@@ -89,7 +89,7 @@ void PeerEventHandler::RecordIncomingConnection(const std::string& remote_id, in
 }
 
 bool PeerEventHandler::DataAllowed() const {
-  if (!direct_bound_) return true;
+  if (!direct_bound_) return !owner_.config_center_->IsIpDirectOnly();
   auto session = direct_.lock();
   return session && session->authorized && !session->closing;
 }
@@ -122,7 +122,7 @@ int PeerEventHandler::OnSignalExchange(MiniRtcSignalExchangeStage stage, const c
   auto* handler = static_cast<PeerEventHandler*>(user_data);
   if (!handler || !message) return -1;
   auto callback = handler->EnterCallback();
-  if (!callback) return -1;
+  if (!callback || handler->owner_.config_center_->IsIpDirectOnly()) return -1;
   if (stage == MiniRtcSignalExchangeStage::IncomingMessage &&
       !handler->device_login_.Pending()) return 0;
   try {
@@ -142,7 +142,7 @@ void PeerEventHandler::OnSignalMessage(const char* message, size_t size,
   auto callback = handler->EnterCallback();
   if (!callback) return;
   GuiRuntime* runtime = &handler->owner_;
-  if (!message || size == 0) {
+  if (runtime->config_center_->IsIpDirectOnly() || !message || size == 0) {
     return;
   }
   std::string s(message, size);
@@ -260,6 +260,7 @@ void PeerEventHandler::OnSignalStatus(MiniRtcSignalStatus status, const char* us
   auto callback = handler->EnterCallback();
   if (!callback) return;
   GuiRuntime* runtime = &handler->owner_;
+  if (runtime->config_center_->IsIpDirectOnly()) return;
 
   std::string client_id(user_id, user_id_size);
   if (client_id == runtime->client_id_) {
@@ -370,6 +371,7 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
     }
   }
 
+  if (!handler->IsDirect() && !disconnected && runtime->config_center_->IsIpDirectOnly()) return;
   if (!props) {
     if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected) {
       if (!runtime->BeginControllerTrust(remote_id, handler)) return;
@@ -554,6 +556,7 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
     }
     {
       std::unique_lock lock(runtime->connection_status_mutex_);
+      if (!handler->IsDirect() && runtime->config_center_->IsIpDirectOnly()) return;
       if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected) {
         const auto previous = runtime->connection_status_.find(remote_id);
         if (previous == runtime->connection_status_.end() || previous->second != status) {
@@ -606,6 +609,8 @@ void PeerEventHandler::OnNetStatusReport(
   if (!callback) return;
   GuiRuntime* runtime = &handler->owner_;
 
+  if (!handler->IsDirect() && runtime->config_center_->IsIpDirectOnly()) return;
+
   if (const char* at_pos = handler->IsDirect() ? nullptr : strchr(client_id, '@');
       at_pos && strchr(user_id, '-') == nullptr) {
     const auto [self_hosted, address, port] = GetSignalServerSettings(*runtime->config_center_);
@@ -615,7 +620,7 @@ void PeerEventHandler::OnNetStatusReport(
     const std::string id(client_id, at_pos - client_id);
     const std::string password(at_pos + 1);
 
-    bool is_self_hosted = runtime->config_center_->IsSelfHosted();
+    const bool is_self_hosted = handler->self_hosted_;
 
     if (is_self_hosted) {
       memset(&runtime->client_id_, 0, sizeof(runtime->client_id_));
