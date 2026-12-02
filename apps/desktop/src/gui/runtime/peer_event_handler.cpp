@@ -615,7 +615,7 @@ void PeerEventHandler::OnNetStatusReport(
     const std::string id(client_id, at_pos - client_id);
     const std::string password(at_pos + 1);
 
-    bool is_self_hosted = runtime->config_center_->IsSelfHosted();
+    const bool is_self_hosted = handler->self_hosted_;
 
     if (is_self_hosted) {
       memset(&runtime->client_id_, 0, sizeof(runtime->client_id_));
