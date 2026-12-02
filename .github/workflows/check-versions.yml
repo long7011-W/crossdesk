@@ -2,6 +2,7 @@ name: Check component versions
 
 on:
   push:
+    branches-ignore: [ci/406-windows-test]
   pull_request:
   workflow_dispatch:
 

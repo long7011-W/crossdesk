@@ -2,7 +2,7 @@ name: MCP package
 
 on:
   push:
-    branches: ["**"]
+    branches: ["**", "!ci/406-windows-test"]
     tags-ignore: ["mcp-v*", "cli-v*"]
   pull_request:
   workflow_dispatch:
