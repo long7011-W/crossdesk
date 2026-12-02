@@ -1356,17 +1356,14 @@ int GuiApplication::Run(bool login_launch) {
                   "%d", signal_port);
   }
 
-#if defined(__linux__) && !defined(__OHOS__)
   try {
     if (!InitializeSettings()) return -1;
-  } catch (const std::system_error&) {
+  } catch (const std::exception& error) {
     // Credential I/O errors are logged by SettingsManager. Exit cleanly rather
     // than initializing a new identity or crashing with an uncaught exception.
+    LOG_ERROR("Cannot initialize settings; existing data was kept: {}", error.what());
     return -1;
   }
-#else
-  if (!InitializeSettings()) return -1;
-#endif
 #ifdef _WIN32
   // Older credential caches and trust stores are available after settings initialization.
   MigrateServiceAutostart(true);

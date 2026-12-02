@@ -1,3 +1,4 @@
+#include "history_server_endpoint.h"
 #include "runtime/peer_event_handler.h"
 
 #include <remote_action.h>
@@ -25,6 +26,7 @@
 #include "rd_log.h"
 #include "rendering/video_frame_diagnostics.h"
 #include "runtime/gui_runtime.h"
+#include "signal_server_settings.h"
 #include "screen_capturer.h"
 #if defined(__linux__) && !defined(__OHOS__)
 #include "platform/linux/headless/headless_console.h"
@@ -109,6 +111,9 @@ void PeerEventHandler::SendClientInfo(MiniRtcPeerPtr* peer,
 
 PeerEventHandler::PeerEventHandler(GuiRuntime& owner, std::shared_ptr<Thumbnail> incoming_history)
     : owner_(owner), incoming_history_(std::move(incoming_history)) {
+  const auto [self_hosted, address, port] = GetSignalServerSettings(*owner_.config_center_);
+  self_hosted_ = self_hosted;
+  server_endpoint_ = HistoryServerEndpoint(address, port);
   owner_.transfers_.Connected(this, "");
 }
 
@@ -603,6 +608,10 @@ void PeerEventHandler::OnNetStatusReport(
 
   if (const char* at_pos = handler->IsDirect() ? nullptr : strchr(client_id, '@');
       at_pos && strchr(user_id, '-') == nullptr) {
+    const auto [self_hosted, address, port] = GetSignalServerSettings(*runtime->config_center_);
+    // A retiring peer must never publish its credential under the new server.
+    if (handler->self_hosted_ != self_hosted ||
+        handler->server_endpoint_ != HistoryServerEndpoint(address, port)) return;
     const std::string id(client_id, at_pos - client_id);
     const std::string password(at_pos + 1);
 
@@ -625,7 +634,7 @@ void PeerEventHandler::OnNetStatusReport(
 
       LOG_DEBUG("Use self-hosted client id [{}] and save to cache file", id);
 
-      runtime->settings_.PersistSelfHostedIdentity(client_id);
+      runtime->settings_.PersistSelfHostedIdentity(client_id, handler->server_endpoint_);
     } else {
       memset(&runtime->client_id_, 0, sizeof(runtime->client_id_));
       strncpy(runtime->client_id_, id.c_str(), sizeof(runtime->client_id_) - 1);

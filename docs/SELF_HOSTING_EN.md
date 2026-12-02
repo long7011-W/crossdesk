@@ -56,6 +56,10 @@ For a self-signed deployment, complete the [certificate trust steps](#3-trust-th
 
 Recheck the device ID after changing servers. Device identities belong to their server; do not assume an old ID carries over.
 
+The desktop client keeps self-hosted identities by signaling host, effective port, and WebSocket route, and restores the corresponding identity when returning to a server. It uses the existing address normalization rules for hostname case, trailing dots, equivalent IPv6 literals, and explicit URL ports. Routes remain case-sensitive. The public-server identity is kept separately.
+
+Legacy caches do not record the issuing server. The desktop client preserves the unscoped credential but does not assign it to the currently configured server. The first connection requests registration or identity recovery with an empty ID, so recheck your device ID after upgrading. An unreadable or invalid identity table stops connection attempts while keeping the files. Password errors, TLS errors, and network outages do not delete identities.
+
 ## 3. Trust the TLS certificate
 
 The signaling certificate must cover the configured hostname/IP and be trusted by the client OS. For a public CA certificate, configure the server's certificate chain as instructed by the server project. For a self-signed deployment, trust the root certificate belonging to your own server.
