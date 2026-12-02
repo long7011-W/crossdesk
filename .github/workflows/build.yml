@@ -57,5 +57,6 @@ jobs:
             .identity-sync-fixture/task-exit.json
             .identity-sync-fixture/system-console.log
             .identity-sync-fixture/system-error.log
-          if-no-files-found: warn
+          if-no-files-found: error
+          include-hidden-files: true
           retention-days: 7
