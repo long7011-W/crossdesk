@@ -91,6 +91,8 @@ private:
   size_t early_data_bytes_ = 0;
 
   GuiRuntime& owner_;
+  bool self_hosted_ = false;
+  std::string server_endpoint_;
   DeviceLogin device_login_;
   gui_detail::SessionCallbackGate callbacks_;
 };

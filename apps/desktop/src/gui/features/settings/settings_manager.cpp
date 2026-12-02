@@ -32,6 +32,7 @@
 #include "signal_server_settings.h"
 #include "network/lan/lan_identity.h"
 #include "rd_log.h"
+#include "private_file.h"
 #include "runtime/gui_runtime.h"
 
 namespace crossdesk {
@@ -248,13 +249,17 @@ bool WriteFileAtomically(const std::filesystem::path &target,
 
 SettingsManager::SettingsManager(GuiRuntime &owner) : owner_(owner) {}
 
-bool SettingsManager::ApplyHostIdentity(const std::string& identity, bool self_hosted) {
-  if (identity.size() != 16 || identity[9] != '@' ||
+bool SettingsManager::ApplyHostIdentity(const std::string& identity, bool self_hosted) try {
+  if (self_hosted != owner_.config_center_->IsSelfHosted() ||
+      identity.size() != 16 || identity[9] != '@' ||
       identity.substr(0, 9).find_first_not_of("0123456789") != std::string::npos)
     return false;
   std::lock_guard lock(cache_mutex_);
-  ActivateIdentity(identity.c_str(), self_hosted);
+  ActivateIdentity(identity.c_str(), self_hosted, SelfHostedEndpoint());
   return SaveLocked() == 0;
+} catch (const std::exception& error) {
+  LOG_ERROR("Cannot apply host identity: {}", error.what());
+  return false;
 }
 
 int SettingsManager::Save() {
@@ -263,6 +268,14 @@ int SettingsManager::Save() {
 }
 
 int SettingsManager::SaveLocked() {
+  try {
+    LoadServerIdentitiesLocked();
+    private_file::Write(std::filesystem::path(owner_.cache_path_) /
+        ServerIdentityStore::kFile, server_identities_->Data().dump());
+  } catch (const std::exception& error) {
+    LOG_ERROR("Cannot save server identities: {}", error.what());
+    return -1;
+  }
   CopyString(cache_v2_.client_id_with_password,
              owner_.client_id_with_password_);
   std::memcpy(cache_v2_.key, owner_.aes128_key_, sizeof(owner_.aes128_key_));
@@ -367,12 +380,14 @@ bool SettingsManager::ReadV2Locked() {
 std::string SettingsManager::ActiveIdentity() const {
   std::lock_guard<std::mutex> lock(cache_mutex_);
   return owner_.config_center_->IsSelfHosted()
-             ? cache_v2_.self_hosted_id
+             ? (server_identities_ ? server_identities_->Get(SelfHostedEndpoint()) : std::string{})
              : cache_v2_.client_id_with_password;
 }
 
 int SettingsManager::Load() {
   std::unique_lock<std::mutex> lock(cache_mutex_);
+  // Reject an unreadable identity table before first-run/history initialization.
+  LoadServerIdentitiesLocked(false);
 
 #if defined(__linux__) && !defined(__OHOS__)
   // Migrate all generations in place, even when only v3 is used. A chmod
@@ -449,6 +464,7 @@ int SettingsManager::Load() {
     LOG_INFO("Migrated settings from v1 to v3 cache file");
   }
 
+  LoadServerIdentitiesLocked();
   lock.unlock();
 
   ActivateCachedPublicIdentity();
@@ -487,15 +503,16 @@ int SettingsManager::Load() {
 
 bool SettingsManager::LoadCachedSelfHostedIdentity() {
   std::lock_guard<std::mutex> lock(cache_mutex_);
-  if ((!ReadV3Locked() && !ReadV2Locked()) ||
-      cache_v2_.self_hosted_id[0] == '\0') {
+  LoadServerIdentitiesLocked();
+  const auto identity = server_identities_->Get(SelfHostedEndpoint());
+  if (identity.empty()) {
     std::memset(owner_.self_hosted_id_, 0, sizeof(owner_.self_hosted_id_));
     std::memset(owner_.client_id_, 0, sizeof(owner_.client_id_));
     std::memset(owner_.password_saved_, 0, sizeof(owner_.password_saved_));
     return false;
   }
 
-  CopyString(owner_.self_hosted_id_, cache_v2_.self_hosted_id);
+  CopyString(owner_.self_hosted_id_, identity.c_str());
   const char *at_pos = std::strchr(owner_.self_hosted_id_, '@');
   if (at_pos == nullptr) {
     CopyString(owner_.client_id_, owner_.self_hosted_id_);
@@ -530,12 +547,14 @@ bool SettingsManager::ActivateCachedPublicIdentity() {
 }
 
 void SettingsManager::ActivateIdentity(const char *identity,
-                                       bool self_hosted) {
+                                       bool self_hosted, const std::string& endpoint) {
   if (!identity) {
     return;
   }
 
   if (self_hosted) {
+    LoadServerIdentitiesLocked();
+    server_identities_->Put(endpoint, identity);
     CopyString(owner_.self_hosted_id_, identity);
   } else {
     CopyString(owner_.client_id_with_password_, identity);
@@ -611,7 +630,11 @@ bool SettingsManager::PromotePendingPasswordChange() {
   const CacheV3 previous = cache_v3_;
   const std::string identity = cache_v3_.pending_identity;
   const bool self_hosted = cache_v3_.pending_self_hosted;
-  ActivateIdentity(identity.c_str(), self_hosted);
+  if (self_hosted != owner_.config_center_->IsSelfHosted() ||
+      (self_hosted && HistoryServerEndpoint(cache_v3_.pending_server_host,
+          cache_v3_.pending_server_port) != SelfHostedEndpoint())) return false;
+  ActivateIdentity(identity.c_str(), self_hosted,
+      HistoryServerEndpoint(cache_v3_.pending_server_host, cache_v3_.pending_server_port));
   std::memset(cache_v3_.pending_identity, 0,
               sizeof(cache_v3_.pending_identity));
   std::memset(cache_v3_.pending_server_host, 0,
@@ -652,15 +675,41 @@ bool SettingsManager::ClearPendingPasswordChange() {
   return true;
 }
 
-void SettingsManager::PersistSelfHostedIdentity(const char *client_id) {
+void SettingsManager::PersistSelfHostedIdentity(const char *client_id,
+                                               const std::string& endpoint) try {
   if (!client_id) {
     return;
   }
 
   std::lock_guard<std::mutex> lock(cache_mutex_);
+  LoadServerIdentitiesLocked();
+  server_identities_->Put(endpoint, client_id);
   CopyString(owner_.self_hosted_id_, client_id);
   if (SaveLocked() != 0) {
     LOG_ERROR("Failed to persist self-hosted identity atomically");
+  }
+} catch (const std::exception& error) {
+  LOG_ERROR("Cannot persist self-hosted identity: {}", error.what());
+}
+
+std::string SettingsManager::SelfHostedEndpoint() const {
+  return HistoryServerEndpoint(owner_.config_center_->GetSignalServerHost(),
+                               owner_.config_center_->GetSignalServerPort());
+}
+
+void SettingsManager::LoadServerIdentitiesLocked(bool create) {
+  if (server_identities_) return;
+  const auto path = std::filesystem::path(owner_.cache_path_) / ServerIdentityStore::kFile;
+  if (!create && !std::filesystem::exists(path)) return;
+  private_file::EnsureDirectory(path.parent_path(), true);
+  if (std::filesystem::exists(path)) {
+    server_identities_.emplace(nlohmann::json::parse(private_file::Read(path)));
+  } else {
+    ServerIdentityStore store;
+    store.PreserveLegacy(cache_v2_.self_hosted_id);
+    // Commit the migration marker before any legacy slot can be overwritten.
+    private_file::Write(path, store.Data().dump());
+    server_identities_ = std::move(store);
   }
 }
 
