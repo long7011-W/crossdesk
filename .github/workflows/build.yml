@@ -28,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ matrix.variant == 'baseline' && 'ca3797dc2c6969d8aab0daf9b8ec160066f345df' || github.sha }}
+          ref: ${{ matrix.variant == 'baseline' && '048686cf5d7ca34b781d44b891e704245c5c7124' || github.sha }}
           submodules: recursive
       - uses: actions/setup-python@v6
         with:
@@ -55,6 +55,7 @@ jobs:
           xmake f -p windows -a x64 -m release --CROSSDESK_VERSION=$version --USE_CUDA=false --CROSSDESK_PORTABLE=true -y
           if ($LASTEXITCODE -ne 0) { throw 'Configuration failed' }
       - name: Build portable client
+        id: build
         run: |
           xmake b -vy crossdesk
           if ($LASTEXITCODE -ne 0) { throw 'Client build failed' }
@@ -65,13 +66,16 @@ jobs:
           xmake r repository_structure_test
           if ($LASTEXITCODE -ne 0) { throw 'Structure test failed' }
       - name: Verify identity isolation
-        if: matrix.variant == 'fixed'
+        id: identity
+        if: always() && steps.build.outcome == 'success' && matrix.variant == 'fixed'
         run: |
           xmake b server_identity_store_test
           if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed' }
           xmake r server_identity_store_test
           if ($LASTEXITCODE -ne 0) { throw 'Identity test failed' }
       - name: Package isolated test client
+        # Keep test packages even when the unmodified upstream structure check fails.
+        if: always() && steps.build.outcome == 'success' && (matrix.variant == 'baseline' || steps.identity.outcome == 'success')
         run: |
           $buildDir = Join-Path $env:GITHUB_WORKSPACE 'build/windows/x64/release'
           $packageDir = Join-Path $env:GITHUB_WORKSPACE 'test-package'
@@ -88,6 +92,7 @@ jobs:
           $head = git rev-parse HEAD
           @{variant=$env:VARIANT;source_commit=$head;portable=$true;cuda=$false;run=$env:GITHUB_RUN_ID} | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $packageDir 'build-info.json')
       - name: Upload portable test package
+        if: always() && steps.build.outcome == 'success' && (matrix.variant == 'baseline' || steps.identity.outcome == 'success')
         uses: actions/upload-artifact@v6
         with:
           name: crossdesk-406-windows-${{ matrix.variant }}
