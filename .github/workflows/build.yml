@@ -288,7 +288,10 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Official server fixture Windows build failed'}
       - name: Real SCM SYSTEM host and actual GUI A B A restart synchronization
         run: |
-          & .github/identity-sync/service-smoke.ps1 -ClientDirectory "$env:GITHUB_WORKSPACE/service-test-client" -ServerFixture "$env:GITHUB_WORKSPACE/.github/test-server/build/windows/x64/release/credential_server_fixture.exe"
+          $servers=@(Get-ChildItem $env:GITHUB_WORKSPACE -Recurse -File -Filter credential_server_fixture.exe)
+          if($servers.Count -ne 1){throw 'Expected exactly one freshly built official server fixture'}
+          $serverPath=$servers[0].FullName
+          & .github/identity-sync/service-smoke.ps1 -ClientDirectory "$env:GITHUB_WORKSPACE/service-test-client" -ServerFixture $serverPath
           if($LASTEXITCODE -ne 0){throw 'Real service process verification failed'}
       - name: Upload sanitized process verification
         if: always()
