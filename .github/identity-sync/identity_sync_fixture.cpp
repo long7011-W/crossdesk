@@ -12,6 +12,7 @@
 #include "private_file.h"
 #include "shared_identity.h"
 #include "unattended_config.h"
+#include "thumbnail.h"
 
 namespace {
 using Json = nlohmann::json;
@@ -61,6 +62,27 @@ void WriteMachine(const std::string& value) {
   const auto root = crossdesk::UnattendedDataPath();
   Check(crossdesk::unattended_detail::WritePrivateMachineFile(root, root / "shared-identity.json", value), "Cannot write machine snapshot");
 }
+void WriteHistory(const fs::path& cache, Cache& data) {
+  for (const auto& name : {"history-a", "history-b"}) {
+    crossdesk::Thumbnail history((cache / name).string(), data.base.key, data.base.iv);
+    Check(history.SaveToThumbnail(nullptr, 0, 0, "555666777", name,
+        std::string(name) == "history-a" ? "abcdef" : "fedcba") == 0,
+        "Cannot save fixture history through Thumbnail");
+  }
+}
+void CheckHistory(const fs::path& cache, Cache& data) {
+  for (const auto& name : {"history-a", "history-b", "history-a"}) {
+    crossdesk::Thumbnail history((cache / name).string(), data.base.key, data.base.iv);
+    std::vector<std::pair<std::string, crossdesk::Thumbnail::RecentConnection>> rows;
+    Check(history.LoadThumbnail(rows) == 0 && rows.size() == 1,
+          "Cannot reopen fixture history");
+    const auto& record = rows.front().second;
+    Check(record.remote_id == "555666777" && record.remote_host_name == name &&
+          record.remember_password && record.password ==
+          (std::string(name) == "history-a" ? "abcdef" : "fedcba"),
+          "History metadata or decrypted password changed");
+  }
+}
 void RequireFreshMachine() {
   Check(!fs::exists(crossdesk::UnattendedDataPath()), "Existing machine profile; refuse to modify it");
   SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
@@ -93,6 +115,8 @@ void Seed(const fs::path& state) {
   std::memset(data.base.key, 0x31, sizeof(data.base.key));
   std::memset(data.base.iv, 0x32, sizeof(data.base.iv));
   WriteCache(cache / "secure_cache_v3.enc", data);
+  WriteHistory(cache, data);
+  CheckHistory(cache, data);
   Store store;
   store.Put(kA, kA1);
   store.Put(kB, kB1);
@@ -154,13 +178,14 @@ void Frontend(const fs::path& state) {
   Check(bool(gui), error);
   const auto store = ReadStore(state / "user");
   Check(store.Get(kA) == kA2 && store.Get(kB) == kB1 && store.Data().at("unscoped_identity") == kA1, "Frontend imported wrong server identities");
-  const auto cache = ReadCache(state / "user/secure_cache_v3.enc");
+  auto cache = ReadCache(state / "user/secure_cache_v3.enc");
   for (auto byte : cache.base.key) Check(byte == 0x31, "User history key changed");
   for (auto byte : cache.base.iv) Check(byte == 0x32, "User history IV changed");
   Check(std::string(cache.base.client_id_with_password) == kPublic, "Public identity changed");
+  CheckHistory(state / "user", cache);
   Check(!gui->Publish(kConfig, error), "Frontend must not publish without host lease");
   Check(Read(crossdesk::UnattendedDataPath() / "shared-identity.json") == before, "Stale frontend overwrote machine snapshot");
-  Report(state, "frontend", {{"passed", true}, {"system", false}, {"session", session}, {"identities_imported", true}, {"history_keys_preserved", true}, {"stale_publish_rejected", true}});
+  Report(state, "frontend", {{"passed", true}, {"system", false}, {"session", session}, {"identities_imported", true}, {"history_keys_preserved", true}, {"history_passwords_decrypted", true}, {"stale_publish_rejected", true}});
 }
 }
 int main(int argc, char** argv) {

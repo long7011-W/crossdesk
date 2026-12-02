@@ -1,4 +1,4 @@
-name: Issue 406 Windows identity synchronization
+name: Issue 406 Windows validation
 
 on:
   workflow_dispatch:
@@ -7,10 +7,152 @@ permissions:
   contents: read
 
 concurrency:
-  group: issue-406-identity-sync
-  cancel-in-progress: false
+  group: issue-406-windows-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  windows:
+    name: Windows ${{ matrix.variant }}
+    runs-on: windows-2022
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [baseline, fixed, service]
+    env:
+      XMAKE_GLOBALDIR: C:\xmake406
+      VARIANT: ${{ matrix.variant }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ matrix.variant == 'baseline' && '89671fd9e84919b73da62f1cb15a1a6f616b5146' || github.sha }}
+          submodules: recursive
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Cache dependencies
+        uses: actions/cache@v5
+        with:
+          path: C:\xmake406\.xmake\packages
+          key: Windows-406-ntfs-${{ matrix.variant }}-${{ github.run_id }}
+          restore-keys: |
+            Windows-406-ntfs-${{ matrix.variant }}-
+            Windows-406-ntfs-
+      - name: Ensure Xmake
+        uses: ./.github/actions/ensure-xmake
+        with:
+          minimum-version: '3.1.1'
+      - name: Configure portable client
+        run: |
+          Get-Volume -DriveLetter C,D | Select-Object DriveLetter,FileSystem,SizeRemaining
+          python scripts/version.py check client
+          if ($LASTEXITCODE -ne 0) { throw 'Version check failed' }
+          $version = python scripts/version.py show desktop --field version
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot read project version' }
+          xmake f -p windows -a x64 -m release --CROSSDESK_VERSION=$version --USE_CUDA=false --CROSSDESK_PORTABLE=${{ matrix.variant != 'service' }} -y
+          if ($LASTEXITCODE -ne 0) { throw 'Configuration failed' }
+      - name: Build portable client
+        id: build
+        run: |
+          xmake b -vy crossdesk
+          if ($LASTEXITCODE -ne 0) { throw 'Client build failed' }
+      - name: Verify repository structure
+        run: |
+          xmake b repository_structure_test
+          if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed' }
+          xmake r repository_structure_test
+          if ($LASTEXITCODE -ne 0) { throw 'Structure test failed' }
+      - name: Verify identity isolation
+        id: identity
+        if: always() && steps.build.outcome == 'success' && matrix.variant != 'baseline'
+        run: |
+          xmake b server_identity_store_test
+          if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed' }
+          xmake r server_identity_store_test
+          if ($LASTEXITCODE -ne 0) { throw 'Identity test failed' }
+      - name: Package isolated test client
+        # Keep test packages even when the unmodified upstream structure check fails.
+        if: always() && steps.build.outcome == 'success' && (matrix.variant == 'baseline' || steps.identity.outcome == 'success')
+        run: |
+          $buildDir = Join-Path $env:GITHUB_WORKSPACE 'build/windows/x64/release'
+          $packageDir = Join-Path $env:GITHUB_WORKSPACE 'test-package'
+          New-Item -ItemType Directory -Path $packageDir -Force | Out-Null
+          foreach ($name in @('crossdesk.exe','crossdesk_service.exe','crossdesk_session_helper.exe','crossdesk_privacy_cursor_helper.exe','crossdesk_privacy_window.dll','slint_cpp.dll','wgc_plugin.dll')) {
+            $source = Join-Path $buildDir $name
+            if (!(Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing package file: $name" }
+            Copy-Item -LiteralPath $source -Destination $packageDir
+          }
+          Get-ChildItem -LiteralPath $buildDir -Filter '*.dll' -File | Copy-Item -Destination $packageDir -Force
+          $driver = Join-Path $buildDir 'usbmmidd_v2'
+          if (!(Test-Path -LiteralPath (Join-Path $driver 'deviceinstaller64.exe'))) { throw 'Missing bundled driver files' }
+          Copy-Item -LiteralPath $driver -Destination $packageDir -Recurse
+          $head = git rev-parse HEAD
+          @{variant=$env:VARIANT;source_commit=$head;portable=($env:VARIANT -ne 'service');cuda=$false;run=$env:GITHUB_RUN_ID} | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $packageDir 'build-info.json')
+      - name: Upload portable test package
+        if: always() && steps.build.outcome == 'success' && (matrix.variant == 'baseline' || steps.identity.outcome == 'success')
+        uses: actions/upload-artifact@v6
+        with:
+          name: crossdesk-406-windows-${{ matrix.variant }}
+          path: test-package/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Inspect disposable service test environment
+        if: always() && matrix.variant == 'service' && steps.build.outcome == 'success'
+        run: |
+          Add-Type 'using System; using System.Runtime.InteropServices; public class Console406 { [DllImport("kernel32.dll")] public static extern uint WTSGetActiveConsoleSessionId(); }'
+          $session=[Diagnostics.Process]::GetCurrentProcess().SessionId
+          $active=[Console406]::WTSGetActiveConsoleSessionId()
+          @{process_session=$session;active_console=$active;existing_service=[bool](Get-Service CrossDeskService -ErrorAction SilentlyContinue);machine_profile_exists=(Test-Path "$env:ProgramData/CrossDeskUnattended")} | ConvertTo-Json | Set-Content test-package/service-preflight.json
+      - uses: actions/checkout@v5
+        if: always() && matrix.variant == 'service' && steps.build.outcome == 'success'
+        with:
+          repository: kunkundi/crossdesk-server
+          ref: a310809ff7104bb7983bc988e85942ab8b111ddb
+          path: .github/test-server
+      - name: Build unmodified official server source for Windows tests
+        if: always() && matrix.variant == 'service' && steps.build.outcome == 'success'
+        run: |
+          xmake f -P .github/test-server -p windows -a x64 -m release -y
+          if ($LASTEXITCODE -ne 0) { throw 'Official server configuration failed' }
+          xmake b -P .github/test-server -vy crossdesk_server
+          if ($LASTEXITCODE -ne 0) { throw 'Official server Windows build failed; no service integration claim' }
+          New-Item -ItemType Directory test-server-package -Force | Out-Null
+          Copy-Item .github/test-server/build/windows/x64/release/* -Destination test-server-package -Recurse
+      - name: Upload service preflight and optional server build
+        if: always() && matrix.variant == 'service' && steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v6
+        with:
+          name: crossdesk-406-service-preparation
+          path: |
+            test-package/service-preflight.json
+            test-server-package/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Collect build diagnostics
+        if: failure()
+        run: |
+          $output = Join-Path $env:GITHUB_WORKSPACE 'diagnostics'
+          New-Item -ItemType Directory -Path $output -Force | Out-Null
+          $cache = Join-Path $env:XMAKE_GLOBALDIR '.xmake/cache/packages'
+          $index = 0
+          if (Test-Path -LiteralPath $cache) {
+            Get-ChildItem -LiteralPath $cache -Recurse -File | Where-Object Name -in @('install.txt','meson-log.txt','CMakeError.log','CMakeConfigureLog.yaml') | ForEach-Object {
+              $index++
+              Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $output ("{0}-{1}" -f $index,$_.Name))
+            }
+          }
+      - name: Upload build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: crossdesk-406-windows-${{ matrix.variant }}-diagnostics
+          path: diagnostics/
+          if-no-files-found: ignore
+          retention-days: 7
+
   identity-sync:
     runs-on: windows-2022
     timeout-minutes: 25
@@ -23,6 +165,13 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Extract actual callback identity-writing block
+        run: python .github/identity-sync/callback-routing-repro.py --source apps/desktop/src/gui/runtime/peer_event_handler.cpp --output .github/identity-sync/callback-routing.cpp
       - uses: actions/cache@v5
         with:
           path: C:\xmake406\.xmake\packages
@@ -38,6 +187,12 @@ jobs:
         run: |
           xmake f -P .github/identity-sync -p windows -a x64 -m release -y
           if ($LASTEXITCODE -ne 0) { throw 'Fixture configure failed' }
+      - name: Verify controlled callback interleaving
+        run: |
+          xmake b -P .github/identity-sync callback_routing_fixture
+          if ($LASTEXITCODE -ne 0) { throw 'Callback fixture build failed' }
+          & .github/identity-sync/bin/callback_routing_fixture.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Callback identity routing failed' }
       - name: Build actual Windows identity components
         run: |
           xmake b -P .github/identity-sync -vy identity_sync_fixture
