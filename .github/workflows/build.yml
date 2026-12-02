@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   windows:
-    if: ${{ !inputs.identity_only && !inputs.service_smoke_only }}-${{ inputs.service_smoke_only }}
+    if: ${{ !inputs.identity_only && !inputs.service_smoke_only }}
     name: Windows ${{ matrix.variant }}
     runs-on: windows-2022
     timeout-minutes: 120
