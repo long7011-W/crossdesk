@@ -14,6 +14,7 @@ target("identity_sync_fixture")
     add_files("identity_sync_fixture.cpp", path.join(source, "apps/desktop/src/common/private_file.cpp"), path.join(source, "apps/desktop/src/platform/windows/service/shared_identity.cpp"), path.join(source, "apps/desktop/src/platform/windows/service/unattended_config.cpp"), path.join(source, "apps/desktop/src/platform/windows/service/unattended_security.cpp"))
     add_includedirs(path.join(source, "apps/desktop/src/thumbnail"), path.join(source, "apps/desktop/src/log"), path.join(source, "libs/controller/include"), path.join(source, "libs/wire/include"), path.join(source, "deps/submodules/minirtc/src/api"), path.join(source, "deps/submodules/minirtc/src/common"))
     add_files(path.join(source, "apps/desktop/src/thumbnail/thumbnail.cpp"), path.join(source, "apps/desktop/src/network/lan/lan_identity.cpp"), path.join(source, "apps/desktop/src/log/rd_log.cpp"), path.join(source, "deps/submodules/minirtc/src/rtc/address_api.cpp"))
+    add_files(path.join(source, "apps/desktop/src/network/lan/lan_password.cpp"), path.join(source, "libs/wire/src/remote_action.cpp"))
     add_defines("ASIO_STANDALONE")
     add_syslinks("Advapi32", "Shell32", "Ole32", "Ntdll", "Ws2_32", "Iphlpapi")
 

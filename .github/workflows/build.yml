@@ -2,16 +2,21 @@ name: Issue 406 Windows validation
 
 on:
   workflow_dispatch:
+    inputs:
+      identity_only:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: issue-406-windows-${{ github.ref }}
-  cancel-in-progress: true
+  group: issue-406-windows-${{ github.ref }}-${{ inputs.identity_only }}
+  cancel-in-progress: false
 
 jobs:
   windows:
+    if: ${{ !inputs.identity_only }}
     name: Windows ${{ matrix.variant }}
     runs-on: windows-2022
     timeout-minutes: 120
