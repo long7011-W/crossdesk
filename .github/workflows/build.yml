@@ -1,8 +1,6 @@
 name: Issue 406 Windows validation
 
 on:
-  push:
-    branches: [ci/406-windows-test]
   workflow_dispatch:
 
 permissions:
@@ -22,7 +20,7 @@ jobs:
       matrix:
         variant: [baseline, fixed]
     env:
-      XMAKE_GLOBALDIR: D:\xmake_global
+      XMAKE_GLOBALDIR: C:\xmake406
       VARIANT: ${{ matrix.variant }}
     defaults:
       run:
@@ -38,18 +36,18 @@ jobs:
       - name: Cache dependencies
         uses: actions/cache@v5
         with:
-          path: D:\xmake_global\.xmake\packages
-          key: Windows-406-deps-${{ matrix.variant }}-${{ github.run_id }}
+          path: C:\xmake406\.xmake\packages
+          key: Windows-406-ntfs-${{ matrix.variant }}-${{ github.run_id }}
           restore-keys: |
-            Windows-406-deps-${{ matrix.variant }}-
-            Windows-406-deps-
-            Windows-xmake-deps-intel-
+            Windows-406-ntfs-${{ matrix.variant }}-
+            Windows-406-ntfs-
       - name: Ensure Xmake
         uses: ./.github/actions/ensure-xmake
         with:
           minimum-version: '3.1.1'
       - name: Configure portable client
         run: |
+          Get-Volume -DriveLetter C,D | Select-Object DriveLetter,FileSystem,SizeRemaining
           python scripts/version.py check client
           if ($LASTEXITCODE -ne 0) { throw 'Version check failed' }
           $version = python scripts/version.py show desktop --field version
@@ -96,13 +94,24 @@ jobs:
           path: test-package/
           if-no-files-found: error
           retention-days: 7
+      - name: Collect build diagnostics
+        if: failure()
+        run: |
+          $output = Join-Path $env:GITHUB_WORKSPACE 'diagnostics'
+          New-Item -ItemType Directory -Path $output -Force | Out-Null
+          $cache = Join-Path $env:XMAKE_GLOBALDIR '.xmake/cache/packages'
+          $index = 0
+          if (Test-Path -LiteralPath $cache) {
+            Get-ChildItem -LiteralPath $cache -Recurse -File | Where-Object Name -in @('install.txt','meson-log.txt','CMakeError.log','CMakeConfigureLog.yaml') | ForEach-Object {
+              $index++
+              Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $output ("{0}-{1}" -f $index,$_.Name))
+            }
+          }
       - name: Upload build diagnostics
         if: failure()
         uses: actions/upload-artifact@v6
         with:
           name: crossdesk-406-windows-${{ matrix.variant }}-diagnostics
-          path: |
-            .xmake/**/logs/**
-            D:/xmake_global/.xmake/cache/**/meson-logs/meson-log.txt
+          path: diagnostics/
           if-no-files-found: ignore
           retention-days: 7
