@@ -1,0 +1,125 @@
+param([Parameter(Mandatory)][string]$ClientDirectory,[Parameter(Mandatory)][string]$ServerFixture)
+$ErrorActionPreference='Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:CROSSDESK_SERVICE_E2E -ne 'isolated-406-v1') { throw 'Disposable hosted CI only' }
+$workspace=(Resolve-Path $env:GITHUB_WORKSPACE).Path
+$tool=(Resolve-Path '.github/identity-sync/bin/service_process_fixture.exe').Path
+$phaseScript=(Resolve-Path '.github/identity-sync/service-system-phase.ps1').Path
+$server=(Resolve-Path $ServerFixture).Path
+if ($env:GITHUB_RUN_ID -notmatch '^\d+$') { throw 'Unexpected run identity' }
+Add-Type 'using System.Runtime.InteropServices; public class Console406 { [DllImport("kernel32.dll")] public static extern uint WTSGetActiveConsoleSessionId(); }'
+$session=[Diagnostics.Process]::GetCurrentProcess().SessionId
+$active=[Console406]::WTSGetActiveConsoleSessionId()
+$report=@{process_session=$session;active_console=$active;passed=$false;configuration_method='offline snapshot between real service restarts; no GUI settings click'}
+$reportPath=Join-Path $workspace 'service-process-result.json'
+$state=Join-Path $workspace '.service-406-fixture'
+$install=Join-Path $env:ProgramFiles ('CrossDesk406-' + $env:GITHUB_RUN_ID)
+$guiCache=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'CrossDesk/cache'
+$guiLogs=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'CrossDesk/logs'
+$servers406=@(); $roots406=@(); $rules406=@(); $gui406=$null; $prepared406=$false; $service406=$null
+function RunSystem406([string]$Phase,[string]$Port='') {
+  $name='CrossDesk406Process-' + $env:GITHUB_RUN_ID
+  if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) { throw 'Preserve existing task' }
+  $exit=Join-Path $state 'task-exit.json'
+  if (Test-Path $exit) { Remove-Item -LiteralPath $exit }
+  $arguments='-NoProfile -File "'+$phaseScript+'" -Workspace "'+$workspace+'" -RunId "'+$env:GITHUB_RUN_ID+'" -Fixture "'+$tool+'" -Phase "'+$Phase+'" -Port "'+$Port+'"'
+  $action=New-ScheduledTaskAction -Execute "$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe" -Argument $arguments
+  $principal=New-ScheduledTaskPrincipal -UserId SYSTEM -LogonType ServiceAccount -RunLevel Highest
+  Register-ScheduledTask -TaskName $name -Action $action -Principal $principal | Out-Null
+  try {
+    Start-ScheduledTask -TaskName $name
+    for($i=0;$i -lt 60;$i++){ if(Test-Path $exit){break}; Start-Sleep 1 }
+    if (!(Test-Path $exit) -or (Get-Content $exit -Raw|ConvertFrom-Json).ExitCode -ne 0) { throw "SYSTEM $Phase failed" }
+  } finally { Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName $name -Confirm:$false }
+}
+function ReadOnline406 {
+  $status=Join-Path $env:ProgramData 'CrossDeskUnattended/status.json'
+  for($i=0;$i -lt 90;$i++) {
+    if(Test-Path $status){ try { $value=Get-Content $status -Raw|ConvertFrom-Json; $host406=Get-Process -Id $value.process_id -ErrorAction SilentlyContinue; if($value.online -and $value.device_id -match '^\d{9}$' -and $host406 -and $host406.Path -eq (Join-Path $install 'crossdesk.exe')){return $value.device_id} } catch {} }
+    Start-Sleep 1
+  }
+  throw 'Real SYSTEM host did not log in'
+}
+function VerifyGui406([string]$Port,[string]$Id) {
+  $before406=0
+  if(Test-Path $guiLogs){$before406=@(Get-ChildItem $guiLogs -File -Filter '*.log*' | Select-String -SimpleMatch 'GUI connected to the persistent host channel').Count}
+  $script:gui406=Start-Process -FilePath (Join-Path $install 'crossdesk.exe') -ArgumentList '--child' -WorkingDirectory $install -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $state 'gui-out.log') -RedirectStandardError (Join-Path $state 'gui-error.log')
+  $connected=$false
+  for($i=0;$i -lt 60;$i++){
+    if($gui406.HasExited){throw 'Real GUI exited before attaching'}
+    if(Test-Path $guiLogs){ $connected=@(Get-ChildItem $guiLogs -File -Filter '*.log*' | Select-String -SimpleMatch 'GUI connected to the persistent host channel').Count -gt $before406 }
+    if($connected -and (Test-Path (Join-Path $guiCache 'server_identities.json'))){break}
+    Start-Sleep 1
+  }
+  if(!$connected){throw 'Real GUI IPC attachment not observed; do not substitute fixture IPC'}
+  & $tool verify $Port $Id
+  if($LASTEXITCODE -ne 0){throw 'Actual GUI cache verification failed'}
+  $gui406.Kill(); $gui406.WaitForExit(); $script:gui406=$null
+  Start-Sleep 3
+  if((ReadOnline406) -ne $Id){throw 'Closing GUI changed persistent host identity'}
+}
+try {
+  if($session -eq 0 -or $active -ne $session){throw 'Runner has no matching active console for the real service/GUI; integration remains unverified'}
+  if(Get-Service CrossDeskService -ErrorAction SilentlyContinue){throw 'Preserve preexisting service'}
+  if((Test-Path $install) -or (Test-Path $guiCache)){throw 'Preserve preexisting installation or GUI profile'}
+  $info=Get-Content (Join-Path $ClientDirectory 'build-info.json') -Raw|ConvertFrom-Json
+  if($info.portable -or $info.source_commit -ne 'c3e7bc15aef3fb1559e734cb961b7c31384cb99d'){throw 'Unexpected nonportable client build'}
+  New-Item -ItemType Directory -Path $install | Out-Null
+  Copy-Item (Join-Path $ClientDirectory '*') -Destination $install -Recurse
+  & $tool prepare
+  $prepared406=Test-Path (Join-Path $state 'owner.json')
+  if($LASTEXITCODE -ne 0){throw 'Service fixture preparation failed'}
+  $openssl=Join-Path $env:ProgramFiles 'Git/usr/bin/openssl.exe'
+  if(!(Test-Path $openssl)){throw 'OpenSSL executable unavailable'}
+  foreach($item in @(@{name='a';port=19406},@{name='b';port=19407})){
+    $directory=Join-Path $state $item.name
+    New-Item -ItemType Directory $directory | Out-Null
+    $key=Join-Path $directory 'api.crossdesk.cn.key'; $cert=Join-Path $directory 'api.crossdesk.cn_bundle.crt'
+    & $openssl req -x509 -newkey rsa:2048 -nodes -keyout $key -out $cert -days 1 -subj "/CN=CrossDesk406-$($env:GITHUB_RUN_ID)-$($item.name)" -addext 'subjectAltName=IP:127.0.0.1' 2> (Join-Path $directory 'openssl.log')
+    if($LASTEXITCODE -ne 0){throw 'Test TLS certificate creation failed'}
+    $root=Import-Certificate -FilePath $cert -CertStoreLocation Cert:\LocalMachine\Root
+    $roots406+= $root.Thumbprint
+    $rule='CrossDesk406-'+$env:GITHUB_RUN_ID+'-'+$item.name
+    New-NetFirewallRule -Name $rule -DisplayName $rule -Direction Inbound -Action Block -Protocol TCP -LocalPort $item.port | Out-Null
+    $rules406+= $rule
+    $env:CROSSDESK_ICE_SERVERS='[]'; $env:ADMIN_USERNAME=''; $env:ADMIN_PASSWORD=''
+    $servers406+= Start-Process -FilePath $server -ArgumentList @($item.port,$directory) -WorkingDirectory $directory -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $directory 'console.log') -RedirectStandardError (Join-Path $directory 'error.log')
+  }
+  Start-Sleep 3
+  if(@($servers406|Where-Object HasExited).Count){throw 'Unmodified official server fixture exited'}
+  $service406=Join-Path $install 'crossdesk_service.exe'
+  & $service406 --install
+  if($LASTEXITCODE -ne 0){throw 'Disposable service installation failed'}
+  $ids=@()
+  foreach($port in @('19406','19407','19406')){
+    & $service406 --start
+    if($LASTEXITCODE -ne 0){throw 'Disposable service start failed'}
+    $id=ReadOnline406
+    VerifyGui406 $port $id
+    $ids+= $id
+    & $service406 --stop
+    if($LASTEXITCODE -ne 0){throw 'Disposable service stop failed'}
+    if($ids.Count -lt 3){RunSystem406 switch $(if($port -eq '19406'){'19407'}else{'19406'})}
+  }
+  if($ids[0] -eq $ids[1] -or $ids[0] -ne $ids[2]){throw 'A/B/A identity restoration failed'}
+  $report.identities=$ids; $report.real_gui_ipc=$true; $report.gui_exit_preserved_host=$true; $report.passed=$true
+} catch { $report.error=$_.Exception.Message; throw }
+finally {
+  if($gui406 -and !$gui406.HasExited){$gui406.Kill();$gui406.WaitForExit()}
+  try {
+    if($service406 -and (Get-Service CrossDeskService -ErrorAction SilentlyContinue)){
+      $registration=Get-CimInstance Win32_Service -Filter "Name='CrossDeskService'"
+      if($registration.PathName -notlike ('"'+$service406+'"*')){throw 'Refuse to clean unowned service'}
+      & $service406 --stop | Out-Null
+      if($LASTEXITCODE -ne 0){throw 'Cannot stop owned test service'}
+      & $service406 --uninstall | Out-Null
+      if($LASTEXITCODE -ne 0){throw 'Cannot uninstall owned test service'}
+    }
+    if($prepared406){RunSystem406 cleanup}
+  } catch { $report.cleanup_error=$_.Exception.Message; $report.passed=$false }
+  foreach($process in $servers406){if(!$process.HasExited){$process.Kill();$process.WaitForExit()}}
+  foreach($thumb in $roots406){Remove-Item -LiteralPath "Cert:\LocalMachine\Root\$thumb"}
+  foreach($rule in $rules406){Remove-NetFirewallRule -Name $rule}
+  $report.service_removed=!(Get-Service CrossDeskService -ErrorAction SilentlyContinue)
+  $report|ConvertTo-Json -Depth 5|Set-Content $reportPath
+  if($report.ContainsKey('cleanup_error')){throw 'Owned test service cleanup failed; see sanitized result'}
+}

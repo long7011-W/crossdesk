@@ -3,20 +3,24 @@ name: Issue 406 Windows validation
 on:
   workflow_dispatch:
     inputs:
+      service_smoke_only:
+        type: boolean
+        default: false
       identity_only:
         type: boolean
         default: false
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: issue-406-windows-${{ github.ref }}-${{ inputs.identity_only }}
+  group: issue-406-windows-${{ github.ref }}-${{ inputs.identity_only }}-${{ inputs.service_smoke_only }}
   cancel-in-progress: false
 
 jobs:
   windows:
-    if: ${{ !inputs.identity_only }}
+    if: ${{ !inputs.identity_only && !inputs.service_smoke_only }}-${{ inputs.service_smoke_only }}
     name: Windows ${{ matrix.variant }}
     runs-on: windows-2022
     timeout-minutes: 120
@@ -159,6 +163,7 @@ jobs:
           retention-days: 7
 
   identity-sync:
+    if: ${{ !inputs.service_smoke_only }}
     runs-on: windows-2022
     timeout-minutes: 25
     env:
@@ -219,4 +224,77 @@ jobs:
             .identity-sync-fixture/system-error.log
           if-no-files-found: error
           include-hidden-files: true
+          retention-days: 7
+
+  service-processes:
+    if: ${{ inputs.service_smoke_only }}
+    runs-on: windows-2022
+    timeout-minutes: 40
+    env:
+      XMAKE_GLOBALDIR: C:\xmake406
+      CROSSDESK_SOURCE_DIR: ${{ github.workspace }}
+      CROSSDESK_SERVICE_E2E: isolated-406-v1
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - name: Preflight real active console and fresh machine
+        run: |
+          Add-Type 'using System.Runtime.InteropServices; public class Console406 { [DllImport("kernel32.dll")] public static extern uint WTSGetActiveConsoleSessionId(); }'
+          $session=[Diagnostics.Process]::GetCurrentProcess().SessionId
+          $active=[Console406]::WTSGetActiveConsoleSessionId()
+          @{process_session=$session;active_console=$active;passed=$false} | ConvertTo-Json | Set-Content service-process-result.json
+          if($session -eq 0 -or $active -ne $session){throw 'No matching console; do not bypass session authentication'}
+          if((Get-Service CrossDeskService -ErrorAction SilentlyContinue) -or (Test-Path "$env:ProgramData/CrossDeskUnattended")){throw 'Preserve preexisting service/profile'}
+      - uses: actions/cache@v5
+        with:
+          path: C:\xmake406\.xmake\packages
+          key: Windows-406-service-smoke-${{ github.run_id }}
+          restore-keys: |
+            Windows-406-service-smoke-
+            Windows-406-sync-
+            Windows-406-ntfs-
+      - uses: ./.github/actions/ensure-xmake
+        with:
+          minimum-version: '3.1.1'
+      - name: Download exact nonportable test client
+        run: |
+          gh run download 46927875064 -R long7011-W/crossdesk -n crossdesk-406-windows-service -D service-test-client
+          if($LASTEXITCODE -ne 0){throw 'Exact nonportable test client not available'}
+          $info=Get-Content service-test-client/build-info.json -Raw|ConvertFrom-Json
+          if($info.portable -or $info.source_commit -ne 'c3e7bc15aef3fb1559e734cb961b7c31384cb99d'){throw 'Unexpected client artifact'}
+      - name: Build guarded snapshot preparation driver
+        run: |
+          python .github/identity-sync/callback-routing-repro.py --source apps/desktop/src/gui/runtime/peer_event_handler.cpp --output .github/identity-sync/callback-routing.cpp
+          if($LASTEXITCODE -ne 0){throw 'Source extraction failed'}
+          xmake f -P .github/identity-sync -p windows -a x64 -m release -y
+          if($LASTEXITCODE -ne 0){throw 'Fixture configure failed'}
+          xmake b -P .github/identity-sync -vy service_process_fixture
+          if($LASTEXITCODE -ne 0){throw 'Fixture build failed'}
+      - uses: actions/checkout@v5
+        with:
+          repository: kunkundi/crossdesk-server
+          ref: a310809ff7104bb7983bc988e85942ab8b111ddb
+          path: .github/test-server
+      - name: Build unmodified official server path fixture
+        run: |
+          xmake f -P .github/test-server -p windows -a x64 -m release --cxflags=-DNOMINMAX -y
+          if($LASTEXITCODE -ne 0){throw 'Official server configuration failed'}
+          xmake b -P .github/test-server -vy credential_server_fixture
+          if($LASTEXITCODE -ne 0){throw 'Official server fixture Windows build failed'}
+      - name: Real SCM SYSTEM host and actual GUI A B A restart synchronization
+        run: |
+          & .github/identity-sync/service-smoke.ps1 -ClientDirectory "$env:GITHUB_WORKSPACE/service-test-client" -ServerFixture "$env:GITHUB_WORKSPACE/.github/test-server/build/windows/x64/release/credential_server_fixture.exe"
+          if($LASTEXITCODE -ne 0){throw 'Real service process verification failed'}
+      - name: Upload sanitized process verification
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: crossdesk-406-service-process-result
+          path: service-process-result.json
+          if-no-files-found: error
           retention-days: 7
