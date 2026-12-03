@@ -271,6 +271,10 @@ void PeerEventHandler::OnSignalStatus(MiniRtcSignalStatus status, const char* us
     if (MiniRtcSignalStatus::MiniRtcSignalConnecting == status) {
       runtime->signal_connected_ = false;
     } else if (MiniRtcSignalStatus::MiniRtcSignalConnected == status) {
+      // Existing-ID authentication can succeed without returning ID@password.
+      if (handler->self_hosted_ && !runtime->settings_.ConfirmLegacyIdentity(
+              handler->server_endpoint_, client_id))
+        LOG_ERROR("Could not persist the authenticated legacy server binding");
       runtime->signal_connected_ = true;
       runtime->need_to_send_recent_connections_ = true;
       LOG_INFO("Connected to signal server");

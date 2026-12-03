@@ -753,6 +753,26 @@ bool SettingsManager::AllowLegacyRegistration() {
   return ChooseLegacyIdentity(false, endpoint, store.LegacyIdentity().substr(0, 9));
 }
 
+bool SettingsManager::ConfirmLegacyIdentity(const std::string& endpoint,
+                                            const std::string& device_id) try {
+  std::lock_guard lock(cache_mutex_);
+  if (!owner_.config_center_->IsSelfHosted() || endpoint != SelfHostedEndpoint()) return true;
+  LoadServerIdentitiesLocked();
+  if (!server_identities_->Get(endpoint).empty()) return true;
+  const auto identity = server_identities_->LoginIdentity(endpoint);
+  if (identity.empty()) return true;
+  if (identity.substr(0, 9) != device_id) return false;
+  auto next = *server_identities_;
+  next.Put(endpoint, identity);
+  private_file::Write(std::filesystem::path(owner_.cache_path_) /
+      ServerIdentityStore::kFile, next.Data().dump());
+  server_identities_ = std::move(next);
+  return owner_.PublishSharedIdentity();
+} catch (const std::exception& error) {
+  LOG_ERROR("Cannot bind authenticated legacy identity: {}", error.what());
+  return false;
+}
+
 void SettingsManager::LoadServerIdentitiesLocked(bool create) {
   if (server_identities_) return;
   const auto path = std::filesystem::path(owner_.cache_path_) / ServerIdentityStore::kFile;
