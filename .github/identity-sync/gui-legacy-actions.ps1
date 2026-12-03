@@ -5,8 +5,12 @@ $expected=Join-Path $env:ProgramFiles ('CrossDesk406-'+$env:GITHUB_RUN_ID+'\cros
 $client=Get-Process -Id $ClientPid
 if($client.Path -ne $expected -or $client.SessionId -ne [Diagnostics.Process]::GetCurrentProcess().SessionId){throw 'UI Automation is restricted to the owned test client/session'}
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
-$catalog=Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'localization/catalog.json') -Raw -Encoding UTF8|ConvertFrom-Json
-function Labels406([string]$Key){$source=$catalog.desktop.PSObject.Properties[$Key].Value;@($source,$catalog.strings.PSObject.Properties[$source].Value.en)}
+Add-Type -AssemblyName System.Web.Extensions
+$parser=New-Object System.Web.Script.Serialization.JavaScriptSerializer
+$parser.MaxJsonLength=16777216
+# Windows PowerShell 5 ConvertFrom-Json rejects valid catalog keys such as "".
+$catalog=$parser.DeserializeObject((Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'localization/catalog.json') -Raw -Encoding UTF8))
+function Labels406([string]$Key){$source=$catalog['desktop'][$Key];@($source,$catalog['strings'][$source]['en'])}
 $processCondition=New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ProcessIdProperty,$ClientPid)
 function FindButton406([string]$Key,[bool]$ButtonOnly=$true){
   $window=[Windows.Automation.AutomationElement]::RootElement.FindFirst([Windows.Automation.TreeScope]::Children,$processCondition)
