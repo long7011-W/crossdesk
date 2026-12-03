@@ -13,12 +13,13 @@ $catalog=$parser.DeserializeObject((Get-Content -LiteralPath (Join-Path $env:GIT
 function Labels406([string]$Key){$source=$catalog['desktop'][$Key];@($source,$catalog['strings'][$source]['en'])}
 $processCondition=New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ProcessIdProperty,$ClientPid)
 function FindButton406([string]$Key,[bool]$ButtonOnly=$true){
-  $window=[Windows.Automation.AutomationElement]::RootElement.FindFirst([Windows.Automation.TreeScope]::Children,$processCondition)
-  if(!$window){return $null}
+  $windows=[Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children,$processCondition)
   $condition=if($ButtonOnly){New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Button)}else{[Windows.Automation.Condition]::TrueCondition}
-  $buttons=$window.FindAll([Windows.Automation.TreeScope]::Descendants,$condition)
   $labels=Labels406 $Key
-  foreach($button in $buttons){if($button.Current.Name -in $labels -and $button.Current.IsEnabled -and !$button.Current.IsOffscreen){return $button}}
+  foreach($window in $windows){
+    $buttons=$window.FindAll([Windows.Automation.TreeScope]::Descendants,$condition)
+    foreach($button in $buttons){if($button.Current.Name -in $labels -and $button.Current.IsEnabled -and !$button.Current.IsOffscreen){return $button}}
+  }
   return $null
 }
 function WaitButton406([string]$Key,[bool]$ButtonOnly=$true){for($i=0;$i -lt 40;$i++){$button=FindButton406 $Key $ButtonOnly;if($button){return $button};Start-Sleep -Milliseconds 500};throw "Expected test control unavailable: $Key"}
