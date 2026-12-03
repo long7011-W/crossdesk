@@ -187,6 +187,20 @@ try {
   if((VerifyMigrationOnline406 '19406' $confirmedA) -ne $confirmedA){throw 'Old A backup could not be reused after explicit B registration'}
   CloseMigrationGui406
   $report.legacy_explicit_new_kept_old_id=$true
+  StopService406
+  RunSystem406 legacy
+  RunSystem406 switch '19407'
+  StartService406
+  StartMigrationGui406
+  AssertPending406
+  GuiLegacy406 Reuse
+  GuiLegacy406 RecoverNew
+  $recoveredB=VerifyMigrationOnline406 '19407' ''
+  if($recoveredB -eq $confirmedA){throw 'Rejected A identity was reused by B'}
+  $kept=Get-Content (Join-Path $guiCache 'server_identities.json') -Raw|ConvertFrom-Json
+  if($kept.unscoped_identity.Substring(0,9) -ne $confirmedA){throw 'Explicit recovery deleted the old identity backup'}
+  CloseMigrationGui406
+  $report.legacy_rejected_reuse_explicit_new=$true
   $report.migration_confirmation_method='Actual GUI accessibility buttons through normal authenticated IPC; hosted disposable VM only'
   $report.passed=$true
 } catch { $report.error=$_.Exception.Message; throw }

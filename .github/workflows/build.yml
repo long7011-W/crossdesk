@@ -31,7 +31,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [baseline, fixed, service]
+        # The unchanged dc60f6c0 baseline was already built in 47128407261.
+        variant: [fixed, service]
     env:
       XMAKE_GLOBALDIR: C:\xmake406
       VARIANT: ${{ matrix.variant }}
