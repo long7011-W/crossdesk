@@ -91,7 +91,7 @@ function VerifyMigrationOnline406([string]$Port,[string]$Expected){
   $id=ReadOnline406
   if($Expected -and $id -ne $Expected){throw 'Migration did not preserve the confirmed old ID'}
   for($i=0;$i -lt 30;$i++){
-    & $tool verify $Port $id
+    & $tool verify $Port $id | Out-Host
     if($LASTEXITCODE -eq 0){return $id}
     Start-Sleep -Milliseconds 500
   }
