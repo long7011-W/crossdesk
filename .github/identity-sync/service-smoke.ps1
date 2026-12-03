@@ -57,6 +57,46 @@ function VerifyGui406([string]$Port,[string]$Id) {
   Start-Sleep 3
   if((ReadOnline406) -ne $Id){throw 'Closing GUI changed persistent host identity'}
 }
+function StartMigrationGui406 {
+  $script:gui406=Start-Process -FilePath (Join-Path $install 'crossdesk.exe') -ArgumentList '--child' -WorkingDirectory $install -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $state 'migration-gui-out.log') -RedirectStandardError (Join-Path $state 'migration-gui-error.log')
+}
+function CloseMigrationGui406 {
+  if($gui406 -and !$gui406.HasExited){$gui406.Kill();$gui406.WaitForExit()}
+  $script:gui406=$null
+}
+function GuiLegacy406([string]$Action){
+  & "$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -File .github/identity-sync/gui-legacy-actions.ps1 -ClientPid $gui406.Id -Action $Action
+  if($LASTEXITCODE -ne 0){throw "Actual GUI legacy $Action failed"}
+}
+function StartService406 { & $service406 --start; if($LASTEXITCODE -ne 0){throw 'Disposable service start failed'} }
+function StopService406 { & $service406 --stop; if($LASTEXITCODE -ne 0){throw 'Disposable service stop failed'} }
+function AssertPending406 {
+  $path=Join-Path $env:ProgramData 'CrossDeskUnattended/status.json'
+  for($i=0;$i -lt 20;$i++){
+    Start-Sleep -Milliseconds 500
+    if(Test-Path $path){$current=Get-Content $path -Raw|ConvertFrom-Json;$host406=Get-Process -Id $current.process_id -ErrorAction SilentlyContinue;if($host406 -and $host406.Path -eq (Join-Path $install 'crossdesk.exe')){break}}
+  }
+  if(!$host406){throw 'Pending host did not start'}
+  # A readable GUI confirmation control proves the authenticated IPC is alive.
+  GuiLegacy406 Wait
+  for($i=0;$i -lt 8;$i++){
+    $current=Get-Content $path -Raw|ConvertFrom-Json
+    if($current.online){throw 'Unconfirmed legacy host went online'}
+    $table=Get-Content (Join-Path $guiCache 'server_identities.json') -Raw|ConvertFrom-Json
+    if(@($table.identities.PSObject.Properties).Count -or $table.legacy_choices){throw 'Unconfirmed migration wrote an identity/decision'}
+    Start-Sleep -Milliseconds 500
+  }
+}
+function VerifyMigrationOnline406([string]$Port,[string]$Expected){
+  $id=ReadOnline406
+  if($Expected -and $id -ne $Expected){throw 'Migration did not preserve the confirmed old ID'}
+  for($i=0;$i -lt 30;$i++){
+    & $tool verify $Port $id
+    if($LASTEXITCODE -eq 0){return $id}
+    Start-Sleep -Milliseconds 500
+  }
+  throw 'Migration result was not synchronized to the real GUI'
+}
 try {
   if($session -eq 0 -or $active -ne $session){throw 'Runner has no matching active console for the real service/GUI; integration remains unverified'}
   if(Get-Service CrossDeskService -ErrorAction SilentlyContinue){throw 'Preserve preexisting service'}
@@ -101,7 +141,54 @@ try {
     if($ids.Count -lt 3){RunSystem406 switch $(if($port -eq '19406'){'19407'}else{'19406'})}
   }
   if($ids[0] -eq $ids[1] -or $ids[0] -ne $ids[2]){throw 'A/B/A identity restoration failed'}
-  $report.identities=$ids; $report.real_gui_ipc=$true; $report.gui_exit_preserved_host=$true; $report.passed=$true
+  $report.identities=$ids; $report.real_gui_ipc=$true; $report.gui_exit_preserved_host=$true
+  RunSystem406 legacy
+  StartService406
+  StartMigrationGui406
+  AssertPending406
+  GuiLegacy406 Cancel
+  AssertPending406
+  CloseMigrationGui406
+  StopService406
+  StartService406
+  StartMigrationGui406
+  AssertPending406
+  GuiLegacy406 Reuse
+  $confirmedA=VerifyMigrationOnline406 '19406' $ids[0]
+  $report.legacy_wait_cancel_restart=$true
+  $report.legacy_reuse_preserved_id=$true
+  CloseMigrationGui406
+  StopService406
+  RunSystem406 switch '19407'
+  StartService406
+  $scopedB=ReadOnline406
+  VerifyGui406 '19407' $scopedB
+  StopService406
+  RunSystem406 switch '19406'
+  StartService406
+  if((ReadOnline406) -ne $confirmedA){throw 'Bound legacy A identity was lost after B'}
+  VerifyGui406 '19406' $confirmedA
+  $report.legacy_bound_a_b_a=$true
+  StopService406
+  RunSystem406 legacy
+  RunSystem406 switch '19407'
+  StartService406
+  StartMigrationGui406
+  AssertPending406
+  GuiLegacy406 New
+  $newB=VerifyMigrationOnline406 '19407' ''
+  if($newB -eq $confirmedA){throw 'Explicit B registration reused A identity'}
+  CloseMigrationGui406
+  StopService406
+  RunSystem406 switch '19406'
+  StartService406
+  StartMigrationGui406
+  GuiLegacy406 Reuse
+  if((VerifyMigrationOnline406 '19406' $confirmedA) -ne $confirmedA){throw 'Old A backup could not be reused after explicit B registration'}
+  CloseMigrationGui406
+  $report.legacy_explicit_new_kept_old_id=$true
+  $report.migration_confirmation_method='Actual GUI accessibility buttons through normal authenticated IPC; hosted disposable VM only'
+  $report.passed=$true
 } catch { $report.error=$_.Exception.Message; throw }
 finally {
   if($gui406 -and !$gui406.HasExited){$gui406.Kill();$gui406.WaitForExit()}

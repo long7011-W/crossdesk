@@ -161,6 +161,15 @@ void Host(const fs::path& state) {
   Check(bool(host), error);
   store = ReadStore(cache);
   Check(store.Get(kA).empty() && store.Get(kB).empty() && store.Data().at("unscoped_identity") == kA1, "Legacy snapshot silently attributed an identity");
+  Check(store.RequiresLegacyConfirmation(kA) && store.RequiresLegacyConfirmation(kB), "Legacy host must wait before connecting");
+  store.ChooseLegacy(kA, true);
+  crossdesk::private_file::Write(cache / Store::kFile, store.Data().dump());
+  Check(host->Publish(kConfig, error), error);
+  host.reset();
+  host = crossdesk::SharedHostIdentity::AcquireHost(error);
+  Check(bool(host), error);
+  store = ReadStore(cache);
+  Check(store.LoginIdentity(kA) == kA1 && store.Get(kA).empty() && store.RequiresLegacyConfirmation(kB), "Consent metadata did not survive SYSTEM snapshot roundtrip");
   store.Put(kA, kA2);
   store.Put(kB, kB1);
   crossdesk::private_file::Write(cache / Store::kFile, store.Data().dump());
@@ -178,6 +187,7 @@ void Frontend(const fs::path& state) {
   Check(bool(gui), error);
   const auto store = ReadStore(state / "user");
   Check(store.Get(kA) == kA2 && store.Get(kB) == kB1 && store.Data().at("unscoped_identity") == kA1, "Frontend imported wrong server identities");
+  Check(store.Data().at("legacy_server") == kA, "Confirmed legacy issuer was not imported by frontend");
   auto cache = ReadCache(state / "user/secure_cache_v3.enc");
   for (auto byte : cache.base.key) Check(byte == 0x31, "User history key changed");
   for (auto byte : cache.base.iv) Check(byte == 0x32, "User history IV changed");

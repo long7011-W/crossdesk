@@ -61,6 +61,27 @@ int main(int argc, char** argv) try {
       auto host = crossdesk::SharedHostIdentity::AcquireHost(error);
       Check(bool(host), error);
       Check(host->Publish(Config(std::stoi(argv[2])), error), error);
+    } else if (phase == "legacy") {
+      Check(crossdesk::IsLocalSystemProcess(), "SYSTEM legacy phase required");
+      auto host = crossdesk::SharedHostIdentity::AcquireHost(error);
+      Check(bool(host), error);
+      const auto path = host->CachePath() / "secure_cache_v3.enc";
+      const auto bytes = crossdesk::private_file::Read(path);
+      crossdesk::credential_cache::CacheV3 cache{};
+      Check(bytes.size() == sizeof(cache), "Invalid legacy cache length");
+      std::memcpy(&cache, bytes.data(), sizeof(cache));
+      Check(crossdesk::credential_cache::Valid(cache) &&
+          crossdesk::ServerIdentityStore::ValidIdentity(cache.base.self_hosted_id),
+          "Expected a real authenticated A identity");
+      Check(host->Publish(Config(19406), error), error);
+      host.reset();
+      // Recreate an older machine snapshot without an endpoint identity table.
+      const auto root = crossdesk::UnattendedDataPath();
+      const auto snapshot = root / "shared-identity.json";
+      auto data = Json::parse(Read(snapshot));
+      data.erase("server_identities");
+      Check(crossdesk::unattended_detail::WritePrivateMachineFile(root, snapshot, data.dump()),
+          "Cannot prepare owned legacy snapshot");
     } else if (phase == "verify") {
       Check(argc == 4 && crossdesk::IsAdministratorProcess() && !crossdesk::IsLocalSystemProcess(), "GUI verification requires administrator");
       PWSTR folder = nullptr;
