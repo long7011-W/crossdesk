@@ -203,7 +203,12 @@ try {
   $report.legacy_rejected_reuse_explicit_new=$true
   $report.migration_confirmation_method='Actual GUI accessibility buttons through normal authenticated IPC; hosted disposable VM only'
   $report.passed=$true
-} catch { $report.error=$_.Exception.Message; throw }
+} catch {
+  $report.error=$_.Exception.Message
+  try { if($prepared406){RunSystem406 diagnose; Copy-Item (Join-Path $state 'service-process-diagnostic.json') (Join-Path $workspace 'service-process-diagnostic.json')} }
+  catch { $report.diagnostic_failed=$true }
+  throw
+}
 finally {
   if($gui406 -and !$gui406.HasExited){$gui406.Kill();$gui406.WaitForExit()}
   try {

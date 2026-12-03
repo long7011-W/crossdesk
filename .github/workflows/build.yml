@@ -288,6 +288,8 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: crossdesk-406-service-process-result
-          path: service-process-result.json
+          path: |
+            service-process-result.json
+            service-process-diagnostic.json
           if-no-files-found: error
           retention-days: 7
