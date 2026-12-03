@@ -83,6 +83,7 @@ function AssertPending406 {
     $current=Get-Content $path -Raw|ConvertFrom-Json
     if($current.online){throw 'Unconfirmed legacy host went online'}
     $table=Get-Content (Join-Path $guiCache 'server_identities.json') -Raw|ConvertFrom-Json
+    if(!$table.unscoped_identity -or $table.unscoped_identity.Substring(0,9) -ne $ids[0]){throw 'Fixture legacy identity must be the previously authenticated A device'}
     if(@($table.identities.PSObject.Properties).Count -or $table.legacy_choices){throw 'Unconfirmed migration wrote an identity/decision'}
     Start-Sleep -Milliseconds 500
   }
