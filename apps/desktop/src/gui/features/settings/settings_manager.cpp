@@ -504,7 +504,7 @@ int SettingsManager::Load() {
 bool SettingsManager::LoadCachedSelfHostedIdentity() {
   std::lock_guard<std::mutex> lock(cache_mutex_);
   LoadServerIdentitiesLocked();
-  const auto identity = server_identities_->Get(SelfHostedEndpoint());
+  const auto identity = server_identities_->LoginIdentity(SelfHostedEndpoint());
   if (identity.empty()) {
     std::memset(owner_.self_hosted_id_, 0, sizeof(owner_.self_hosted_id_));
     std::memset(owner_.client_id_, 0, sizeof(owner_.client_id_));
@@ -695,6 +695,62 @@ void SettingsManager::PersistSelfHostedIdentity(const char *client_id,
 std::string SettingsManager::SelfHostedEndpoint() const {
   return HistoryServerEndpoint(owner_.config_center_->GetSignalServerHost(),
                                owner_.config_center_->GetSignalServerPort());
+}
+
+nlohmann::json SettingsManager::ServerIdentities() const {
+  std::lock_guard lock(cache_mutex_);
+  return server_identities_ ? server_identities_->Data() : ServerIdentityStore{}.Data();
+}
+
+bool SettingsManager::ApplyServerIdentities(const nlohmann::json& data) try {
+  ServerIdentityStore checked(data);
+  std::lock_guard lock(cache_mutex_);
+  private_file::Write(std::filesystem::path(owner_.cache_path_) /
+      ServerIdentityStore::kFile, checked.Data().dump());
+  server_identities_ = std::move(checked);
+  return true;
+} catch (const std::exception& error) {
+  LOG_ERROR("Cannot import host server identities: {}", error.what());
+  return false;
+}
+
+bool SettingsManager::LegacyIdentityPending() const {
+  std::lock_guard lock(cache_mutex_);
+  return owner_.config_center_->IsSelfHosted() && server_identities_ &&
+      server_identities_->RequiresLegacyConfirmation(SelfHostedEndpoint());
+}
+
+std::string SettingsManager::LegacyDeviceId() const {
+  std::lock_guard lock(cache_mutex_);
+  return server_identities_ ? server_identities_->LegacyIdentity().substr(0, 9) : std::string{};
+}
+
+bool SettingsManager::ChooseLegacyIdentity(bool reuse, const std::string& endpoint,
+                                           const std::string& expected_id) try {
+  std::lock_guard lock(cache_mutex_);
+  LoadServerIdentitiesLocked();
+  if (!owner_.config_center_->IsSelfHosted() || endpoint != SelfHostedEndpoint() ||
+      expected_id.empty() || expected_id != server_identities_->LegacyIdentity().substr(0, 9))
+    return false;
+  auto next = *server_identities_;
+  next.ChooseLegacy(endpoint, reuse);
+  private_file::Write(std::filesystem::path(owner_.cache_path_) /
+      ServerIdentityStore::kFile, next.Data().dump());
+  server_identities_ = std::move(next);
+  return owner_.PublishSharedIdentity();
+} catch (const std::exception& error) {
+  LOG_ERROR("Cannot save legacy identity decision: {}", error.what());
+  return false;
+}
+
+bool SettingsManager::AllowLegacyRegistration() {
+  const auto data = ServerIdentities();
+  const ServerIdentityStore store(data);
+  const auto endpoint = SelfHostedEndpoint();
+  if (!owner_.config_center_->IsSelfHosted() || !store.Get(endpoint).empty() ||
+      store.LegacyIdentity().empty() || store.LoginIdentity(endpoint) != store.LegacyIdentity())
+    return true;
+  return ChooseLegacyIdentity(false, endpoint, store.LegacyIdentity().substr(0, 9));
 }
 
 void SettingsManager::LoadServerIdentitiesLocked(bool create) {

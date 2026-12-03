@@ -257,6 +257,14 @@ int GuiRuntime::CreateConnectionPeer() {
   if (!managed_host_frontend_ && !IdConnectionsAllowed()) return 0;
   // Tick retries after the old peer's leave notification and socket shutdown.
   if (connection_peer_cleanup_.valid()) return 0;
+  if (!managed_host_frontend_ && settings_.LegacyIdentityPending()) {
+    signal_connected_ = false;
+    device_presence_cache_.SetSignalConnected(false);
+    signal_status_ = MiniRtcSignalReconnecting;
+    std::memset(client_id_, 0, sizeof(client_id_));
+    std::memset(password_saved_, 0, sizeof(password_saved_));
+    return 0;
+  }
   {
     std::unique_lock lock(remote_sessions_mutex_);
     peer_events_ = std::make_shared<PeerEventHandler>(*this, unattended_host_ ? nullptr : thumbnail_);

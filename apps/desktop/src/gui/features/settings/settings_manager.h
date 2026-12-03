@@ -26,6 +26,14 @@ public:
   int Load();
   std::string ActiveIdentity() const;
   bool ApplyHostIdentity(const std::string& identity, bool self_hosted);
+  nlohmann::json ServerIdentities() const;
+  bool ApplyServerIdentities(const nlohmann::json& data);
+  bool LegacyIdentityPending() const;
+  std::string LegacyDeviceId() const;
+  std::string SelfHostedEndpoint() const;
+  bool ChooseLegacyIdentity(bool reuse, const std::string& endpoint,
+                            const std::string& expected_id);
+  bool AllowLegacyRegistration();
 
   bool UpgradeHistory();
   bool SelectHistoryServer();
@@ -78,7 +86,6 @@ private:
   bool ReadV3Locked();
   bool ReadV2Locked();
   void LoadServerIdentitiesLocked(bool create = true);
-  std::string SelfHostedEndpoint() const;
   void ActivateIdentity(const char *identity, bool self_hosted,
                         const std::string& endpoint);
 
