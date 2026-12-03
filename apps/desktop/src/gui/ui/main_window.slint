@@ -3117,26 +3117,26 @@ export component MainWindow inherits Window {
                 return reject;
             }
             Timer { interval: 1ms; running: true; triggered => { self.running = false; cancel-legacy.focus(); } }
-            dialog := DialogSurface {
+            legacy-dialog := DialogSurface {
                 x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
-                width: min(parent.width - 24px, 410px); height: layout.preferred-height;
+                width: min(parent.width - 24px, 410px); height: legacy-layout.preferred-height;
                 TouchArea { scroll-event(event) => { accept } }
-                layout := VerticalLayout {
+                legacy-layout := VerticalLayout {
                     padding: 16px; spacing: 10px;
                     Text { text: UiStrings.confirm-legacy-identity; font-weight: 600; color: WorkbenchStyle.text; }
                     Text { text: root.legacy-choice-server; wrap: word-wrap; color: WorkbenchStyle.text; }
                     Text { text: root.legacy-choice-id; color: WorkbenchStyle.text; }
                     Text { text: UiStrings.legacy-identity-prompt; wrap: word-wrap; color: WorkbenchStyle.text; }
                     reuse-legacy := WorkbenchButton {
-                        width: dialog.width - 32px; text: UiStrings.legacy-identity-reuse;
+                        width: legacy-dialog.width - 32px; text: UiStrings.legacy-identity-reuse;
                         clicked => { root.confirm-legacy-identity = false; root.legacy-identity-resolve-requested(true, root.legacy-choice-server, root.legacy-choice-id); }
                     }
                     new-legacy := WorkbenchButton {
-                        width: dialog.width - 32px; text: UiStrings.legacy-identity-new;
+                        width: legacy-dialog.width - 32px; text: UiStrings.legacy-identity-new;
                         clicked => { root.confirm-legacy-identity = false; root.legacy-identity-resolve-requested(false, root.legacy-choice-server, root.legacy-choice-id); }
                     }
                     cancel-legacy := WorkbenchButton {
-                        width: dialog.width - 32px; text: UiStrings.cancel;
+                        width: legacy-dialog.width - 32px; text: UiStrings.cancel;
                         clicked => { root.confirm-legacy-identity = false; }
                     }
                 }

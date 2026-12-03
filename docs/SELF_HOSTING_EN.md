@@ -58,7 +58,9 @@ Recheck the device ID after changing servers. Device identities belong to their 
 
 The desktop client keeps self-hosted identities by signaling host, effective port, and WebSocket route, and restores the corresponding identity when returning to a server. It uses the existing address normalization rules for hostname case, trailing dots, equivalent IPv6 literals, and explicit URL ports. Routes remain case-sensitive. The public-server identity is kept separately.
 
-Legacy caches do not record the issuing server. The desktop client preserves the unscoped credential but does not assign it to the currently configured server. The first connection requests registration or identity recovery with an empty ID, so recheck your device ID after upgrading. An unreadable or invalid identity table stops connection attempts while keeping the files. Password errors, TLS errors, and network outages do not delete identities.
+Legacy caches do not record the issuing server. The client preserves the unscoped credential. When the current server has no saved identity, it waits for a local user or administrator to select "Confirm old device identity" in the status bar. The dialog shows the server endpoint and old ID: explicitly reuse the old ID for this server (binding it only after successful authentication), or register a new ID while keeping the old backup. Canceling or leaving the choice unresolved continues waiting without automatic registration. Unattended devices may remain offline after upgrading until local confirmation; arrange local access before upgrading. If you choose a new ID, update the ID and password used by other devices. Reusing the old ID requires the original server record and normal authentication; keeping a backup does not guarantee authentication succeeds.
+
+An unreadable or invalid identity table stops connection attempts while keeping the files. Password errors, TLS errors, and network outages do not delete identities.
 
 ## 3. Trust the TLS certificate
 
