@@ -34,6 +34,7 @@ public:
   bool ChooseLegacyIdentity(bool reuse, const std::string& endpoint,
                             const std::string& expected_id);
   bool AllowLegacyRegistration();
+  bool ConfirmLegacyIdentity(const std::string& endpoint, const std::string& device_id);
 
   bool UpgradeHistory();
   bool SelectHistoryServer();
