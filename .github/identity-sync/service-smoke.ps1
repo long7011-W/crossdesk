@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$ClientDirectory,[Parameter(Mandatory)][string]$ServerFixture)
+param([Parameter(Mandatory)][string]$ClientDirectory,[Parameter(Mandatory)][string]$ServerFixture,[Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$ExpectedClientCommit)
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:CROSSDESK_SERVICE_E2E -ne 'isolated-406-v1') { throw 'Disposable hosted CI only' }
 $workspace=(Resolve-Path $env:GITHUB_WORKSPACE).Path
@@ -9,7 +9,7 @@ if ($env:GITHUB_RUN_ID -notmatch '^\d+$') { throw 'Unexpected run identity' }
 Add-Type 'using System.Runtime.InteropServices; public class Console406 { [DllImport("kernel32.dll")] public static extern uint WTSGetActiveConsoleSessionId(); }'
 $session=[Diagnostics.Process]::GetCurrentProcess().SessionId
 $active=[Console406]::WTSGetActiveConsoleSessionId()
-$report=@{process_session=$session;active_console=$active;passed=$false;configuration_method='offline snapshot between real service restarts; no GUI settings click'}
+$report=@{process_session=$session;active_console=$active;passed=$false;client_source_commit=$ExpectedClientCommit;configuration_method='offline snapshot between real service restarts; no GUI settings click'}
 $reportPath=Join-Path $workspace 'service-process-result.json'
 $state=Join-Path $workspace '.service-406-fixture'
 $install=Join-Path $env:ProgramFiles ('CrossDesk406-' + $env:GITHUB_RUN_ID)
@@ -62,7 +62,7 @@ try {
   if(Get-Service CrossDeskService -ErrorAction SilentlyContinue){throw 'Preserve preexisting service'}
   if((Test-Path $install) -or (Test-Path $guiCache)){throw 'Preserve preexisting installation or GUI profile'}
   $info=Get-Content (Join-Path $ClientDirectory 'build-info.json') -Raw|ConvertFrom-Json
-  if($info.portable -or $info.source_commit -ne 'c3e7bc15aef3fb1559e734cb961b7c31384cb99d'){throw 'Unexpected nonportable client build'}
+  if($info.portable -or $info.variant -ne 'service' -or $info.source_commit -ne $ExpectedClientCommit){throw 'Unexpected nonportable client build'}
   New-Item -ItemType Directory -Path $install | Out-Null
   Copy-Item (Join-Path $ClientDirectory '*') -Destination $install -Recurse
   & $tool prepare

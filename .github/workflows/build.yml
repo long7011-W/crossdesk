@@ -248,7 +248,14 @@ jobs:
           gh run download $run -R long7011-W/crossdesk -n crossdesk-406-windows-service -D service-test-client
           if($LASTEXITCODE -ne 0){throw 'Exact nonportable test client not available'}
           $info=Get-Content service-test-client/build-info.json -Raw|ConvertFrom-Json
-          if($info.portable -or $info.source_commit -ne $env:GITHUB_SHA){throw 'Client artifact must match this exact tested commit'}
+          $source=gh run view $run -R long7011-W/crossdesk --json headSha --jq .headSha
+          if($LASTEXITCODE -ne 0 -or $source -notmatch '^[a-f0-9]{40}$'){throw 'Cannot verify client build source'}
+          if($info.portable -or $info.variant -ne 'service' -or $info.source_commit -ne $source){throw 'Client artifact must match its exact build commit'}
+          git fetch --no-recurse-submodules --depth=1 origin $source
+          if($LASTEXITCODE -ne 0){throw 'Cannot inspect exact artifact source'}
+          git diff --quiet $source HEAD -- ':!.github'
+          if($LASTEXITCODE -ne 0){throw 'Client product files differ from current test source'}
+          "CLIENT_SOURCE_COMMIT=$source" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Build guarded snapshot preparation driver
         run: |
           python .github/identity-sync/callback-routing-repro.py --source apps/desktop/src/gui/runtime/peer_event_handler.cpp --output .github/identity-sync/callback-routing.cpp
@@ -273,7 +280,7 @@ jobs:
           $servers=@(Get-ChildItem $env:GITHUB_WORKSPACE -Recurse -File -Filter credential_server_fixture.exe)
           if($servers.Count -ne 1){throw 'Expected exactly one freshly built official server fixture'}
           $serverPath=$servers[0].FullName
-          & .github/identity-sync/service-smoke.ps1 -ClientDirectory "$env:GITHUB_WORKSPACE/service-test-client" -ServerFixture $serverPath
+          & .github/identity-sync/service-smoke.ps1 -ClientDirectory "$env:GITHUB_WORKSPACE/service-test-client" -ServerFixture $serverPath -ExpectedClientCommit $env:CLIENT_SOURCE_COMMIT
           if($LASTEXITCODE -ne 0){throw 'Real service process verification failed'}
       - name: Upload sanitized process verification
         if: always()
