@@ -4,6 +4,7 @@
 
 #include "common/server_identity_store.h"
 #include "history_server_endpoint.h"
+#include "gui/runtime/local_host_status.h"
 
 #include <cassert>
 #include <iostream>
@@ -54,5 +55,68 @@ int main() {
   try { restarted.Put(std::string(65536, 'x'), alice); }
   catch (const std::exception&) { rejected = true; }
   assert(rejected && restarted.Data() == before);
+  ServerIdentityStore legacy;
+  legacy.PreserveLegacy(alice);
+  assert(legacy.RequiresLegacyConfirmation(a) && legacy.RequiresLegacyConfirmation(b));
+  assert(legacy.LoginIdentity(a).empty() && legacy.Get(a).empty());
+  ServerIdentityStore cancelled(nlohmann::json::parse(legacy.Data().dump()));
+  assert(cancelled.RequiresLegacyConfirmation(a)); // Restart/cancel cannot register.
+  legacy.ChooseLegacy(a, true);
+  assert(legacy.Get(a).empty() && legacy.LoginIdentity(a) == alice);
+  assert(legacy.RequiresLegacyConfirmation(b) && legacy.LoginIdentity(b).empty());
+  ServerIdentityStore consent(nlohmann::json::parse(legacy.Data().dump()));
+  assert(consent.LoginIdentity(a) == alice && consent.RequiresLegacyConfirmation(b));
+  const auto consent_before = consent.Data();
+  rejected = false;
+  try { consent.Put(a, bob); } catch (const std::exception&) { rejected = true; }
+  assert(rejected && consent.Data() == consent_before);
+  consent.ChooseLegacy(a, false); // Explicit registration after an old-ID rejection.
+  assert(consent.LoginIdentity(a).empty() && consent.LegacyIdentity() == alice);
+  consent.Put(a, bob);
+  assert(consent.Get(a) == bob && consent.RequiresLegacyConfirmation(b));
+  legacy.ChooseLegacy(b, false);
+  legacy.Put(b, bob);
+  assert(legacy.Get(a).empty() && legacy.LoginIdentity(a) == alice);
+  legacy.Put(a, alice); // Only a successful authentication makes this binding active.
+  assert(legacy.Get(a) == alice && legacy.Get(b) == bob);
+  assert(legacy.Data().at("legacy_server") == a && legacy.LegacyIdentity() == alice);
+  const auto c = HistoryServerEndpoint("c.example", 443);
+  assert(!legacy.RequiresLegacyConfirmation(c) && legacy.LoginIdentity(c).empty());
+  ServerIdentityStore transferred(nlohmann::json::parse(legacy.Data().dump()));
+  assert(transferred.Get(a) == alice && transferred.Get(b) == bob);
+  assert(!transferred.RequiresLegacyConfirmation(c));
+  const auto transferred_before = transferred.Data();
+  rejected = false;
+  try { transferred.ChooseLegacy(a, true); } catch (const std::exception&) { rejected = true; }
+  assert(rejected && transferred.Data() == transferred_before);
+  for (const auto& corrupt : {
+      nlohmann::json{{"version",1},{"identities",nlohmann::json::object()},{"unscoped_identity","bad"}},
+      nlohmann::json{{"version",1},{"identities",nlohmann::json::object()},{"unscoped_identity",alice},{"legacy_choices",{{a,"auto"}}}},
+      nlohmann::json{{"version",1},{"identities",nlohmann::json::object()},{"unscoped_identity",alice},{"legacy_server",42}}}) {
+    rejected = false;
+    try { ServerIdentityStore invalid(corrupt); } catch (const std::exception&) { rejected = true; }
+    assert(rejected);
+  }
+  ServerIdentityStore fresh;
+  assert(!fresh.RequiresLegacyConfirmation(a));
+  fresh.PreserveLegacy(alice);
+  const auto fresh_before = fresh.Data();
+  rejected = false;
+  try { fresh.ChooseLegacy(std::string(65536, 'x'), true); }
+  catch (const std::exception&) { rejected = true; }
+  assert(rejected && fresh.Data() == fresh_before);
+  crossdesk::LocalHostStatus host;
+  assert(!host.server_identities_dirty); // An older host may omit this field.
+  host.Merge({{"server_identities", consent.Data()}, {"legacy_identity_pending", true}});
+  assert(host.server_identities_dirty);
+  host.Merge({{"online", false}}); // Heartbeats must retain deferred/failed writes.
+  assert(host.server_identities_dirty && host.values.at("server_identities") == consent.Data());
+  host.server_identities_dirty = false; // The frontend committed this section.
+  host.Merge({{"server_identities", consent.Data()}});
+  assert(!host.server_identities_dirty);
+  host.Merge({{"server_identities", transferred.Data()}, {"legacy_identity_pending", false}});
+  assert(host.server_identities_dirty && !host.values.at("legacy_identity_pending").get<bool>());
+  host.Reset(); // Reattachment must not retain another host's migration state.
+  assert(!host.server_identities_dirty && host.values.empty());
   std::cout << "server identity isolation, restart, migration and validation passed\n";
 }
