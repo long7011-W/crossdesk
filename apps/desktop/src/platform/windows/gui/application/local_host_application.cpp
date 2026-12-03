@@ -489,6 +489,10 @@ void GuiApplication::TickLocalHost() {
           if (!local_host_status_.config_dirty && local_host_status_.server_identities_dirty) {
             local_host_status_.server_identities_dirty = !settings_.ApplyServerIdentities(
                 status.at("server_identities"));
+            // A consented legacy login is not bound until authentication succeeds.
+            // Keep registration's stale-ID guard aligned with the host meanwhile.
+            if (!local_host_status_.server_identities_dirty && config_center_->IsSelfHosted())
+              settings_.LoadCachedSelfHostedIdentity();
           }
           if (!local_host_status_.config_dirty && !local_host_status_.server_identities_dirty &&
               local_host_status_.identity_dirty) {
