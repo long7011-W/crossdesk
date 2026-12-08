@@ -145,7 +145,8 @@ std::optional<std::string> FixedSystemProxy() {
   GlobalFree(cfg.lpszProxy);
   GlobalFree(cfg.lpszProxyBypass);
   if (pac || raw.empty() || std::any_of(raw.begin(), raw.end(), [](wchar_t c) { return c > 127; })) return {};
-  std::string entries(raw.begin(), raw.end());
+  std::string entries;
+  for (const wchar_t c : raw) entries.push_back(static_cast<char>(c));
   if (entries.find('=') == entries.npos) selected = entries;
   else {
     size_t start = 0;
