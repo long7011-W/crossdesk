@@ -5,6 +5,7 @@ NATIVE_FIXTURE_DIR is produced by identity_migration_test, never a real profile.
 """
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -34,6 +35,9 @@ def run(*args, code=0):
 
 assert run('status', '--scope', 'user')['state'] == 'not_required'
 assert not data.exists()
+if os.name != 'nt':
+    run('status', '--scope', 'installed-user', code=2)
+    assert not data.exists()
 data.mkdir()
 for name in ('config.ini', 'secure_cache_v3.enc'):
     shutil.copyfile(fixture / name, data / name)

@@ -17,6 +17,7 @@ namespace crossdesk::identity_migration {
 struct Request {
   std::string action, server, device;
   bool machine = false;
+  bool installed_user = false;
   bool check = false;
 };
 
@@ -32,9 +33,11 @@ inline Request Parse(int argc, const char* const* argv) {
     if (option == "--check" && !request.check) { request.check = true; continue; }
     if (++i == argc) throw std::invalid_argument("migration_arguments");
     const std::string value = argv[i];
-    if (option == "--scope" && !scope && (value == "user" || value == "machine")) {
+    if (option == "--scope" && !scope &&
+        (value == "user" || value == "machine" || value == "installed-user")) {
       scope = true;
       request.machine = value == "machine";
+      request.installed_user = value == "installed-user";
     } else if (option == "--server" && request.server.empty() && !value.empty()) request.server = value;
     else if (option == "--device" && request.device.empty() && !value.empty()) request.device = value;
     else throw std::invalid_argument("migration_arguments");

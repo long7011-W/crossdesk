@@ -118,7 +118,15 @@ CrossDesk.exe --identity-migration reuse --scope user --server server.example:44
 
 On Linux/macOS use the actual `crossdesk` executable path. Status returns the endpoint, old ID and state without passwords. Replace the example endpoint/ID with the local output. `--check` validates without writing. Before saving, stop the old instance and supervisor and use the original runtime user. Reuse records consent to authenticate; explicit `new` permits registration and may change the ID/password used by controllers. Existing endpoint mappings, public identity, history and saved passwords are retained.
 
-For the Windows shared host, use an administrator terminal and `--scope machine` after stopping CrossDeskService and closing the GUI. This updates the authoritative machine snapshot; user scope is not a substitute. Elevating as a different administrator changes the user profile being checked. Other users' profiles require separate preparation; do not edit multiple cache copies manually.
+Before upgrading Windows, extract the new portable package and use its executable to inspect the current account's old installed profile:
+
+```powershell
+& "<new portable CrossDesk.exe path>" --identity-migration status --scope installed-user
+```
+
+`user` follows the executable's profile (its own `data` in a portable build); `installed-user` explicitly selects the current account's installed cache. The latter also supports `reuse`/`new` and `--check`, without selecting portable data or another account. Old executables do not recognize these new arguments; use the new package's program.
+
+For the Windows shared host, use an administrator terminal and `--scope machine` after stopping CrossDeskService and closing the GUI. This updates the authoritative machine snapshot; neither user scope is a substitute. Elevating as a different administrator changes the user profile being checked. Other users' profiles require separate preparation; do not edit multiple cache copies manually.
 
 Exit codes: 0 means no confirmation needed or a choice validated/saved (see `written`); 3 means confirmation required; 2 invalid arguments/platform scope; 4 an active instance/service blocks writing; 5 administrator required; 6 SYSTEM cannot substitute for the original user in user scope; 1 data/target/IO/permission failure. User scope does not borrow administrator rights to access user-controlled paths. Finish pending password recovery with the old version rather than deleting caches. `authentication_attempted=false` means no authentication was attempted by maintenance, not server rejection.
 
