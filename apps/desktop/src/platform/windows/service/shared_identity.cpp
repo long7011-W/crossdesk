@@ -9,6 +9,7 @@
 #include <system_error>
 
 #include "common/credential_cache.h"
+#include "common/server_identity_store.h"
 #include "private_file.h"
 #include "unattended_config.h"
 
@@ -196,6 +197,7 @@ Json Snapshot() {
   Require(data.at("version") == 1 && data.at("host_config").is_string(),
           "Unsupported shared identity version");
   ValidateCache(Unhex(data.at("cache_v3").get<std::string>()), data.value("lan_bootstrap", false));
+  if (data.contains("server_identities")) ServerIdentityStore{data.at("server_identities")};
   Require(Unhex(data.at("trust_private_key").get<std::string>()).size() == 32,
           "Invalid shared device identity key");
   ValidateTrustedDevices(data.at("trusted_devices"));
@@ -353,6 +355,9 @@ void SharedHostIdentity::Import() {
   lan_bootstrap_ = data.value("lan_bootstrap", false);
   private_file::EnsureDirectory(cache_, gui_);
   private_file::EnsureDirectory(trusted_);
+  // An old snapshot has no reliable endpoint binding. Never adopt its legacy ID.
+  ServerIdentityStore server_identities(data.value("server_identities",
+      ServerIdentityStore{}.Data()));
   Json identity{{"version", 1}};
   if (std::filesystem::exists(trusted_ / "identity.json"))
     identity = PrivateDocument(trusted_ / "identity.json");
@@ -364,6 +369,8 @@ void SharedHostIdentity::Import() {
   const auto bytes = Unhex(data.at("cache_v3").get<std::string>());
   credential_cache::CacheV3 cache{};
   std::memcpy(&cache, bytes.data(), sizeof(cache));
+  if (!data.contains("server_identities"))
+    server_identities.PreserveLegacy(cache.base.self_hosted_id);
   // These keys encrypt local thumbnails/recent credentials, not the device
   // identity. Sharing them would make another user's saved history unreadable.
   PreserveLocalCipher(cache_, cache, gui_);
@@ -376,6 +383,7 @@ void SharedHostIdentity::Import() {
                       std::string(reinterpret_cast<const char*>(&cache), sizeof(cache)));
   private_file::Write(cache_ / "secure_cache_v2.enc",
                       std::string(reinterpret_cast<const char*>(&cache.base), sizeof(cache.base)));
+  private_file::Write(cache_ / ServerIdentityStore::kFile, server_identities.Data().dump());
   host_config_ = data.at("host_config").get<std::string>();
 }
 
@@ -397,6 +405,13 @@ std::string SharedHostIdentity::SerializeSnapshot(const std::string& configurati
   Json snapshot{{"version", 1}, {"cache_v3", Hex(identity_cache)}, {"trust_private_key", key},
                 {"trusted_devices", devices}, {"host_config", configuration}};
   if (lan_bootstrap_) snapshot["lan_bootstrap"] = true;
+  const auto server_path = cache_ / ServerIdentityStore::kFile;
+  ServerIdentityStore server_identities;
+  if (std::filesystem::exists(server_path))
+    server_identities = ServerIdentityStore(PrivateDocument(server_path));
+  else
+    server_identities.PreserveLegacy(cache.base.self_hosted_id);
+  snapshot["server_identities"] = server_identities.Data();
   const auto contents = snapshot.dump();
   Require(contents.size() <= 256 * 1024, "Shared identity is too large");
   return contents;

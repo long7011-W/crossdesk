@@ -724,6 +724,12 @@ inline constexpr TranslationRow kTranslationRows[] = {
   {"仅 ID 连接", {"仅 ID 连接", "ID connections only", "Только по ID", "僅 ID 連線", "ID 接続のみ", "ID 연결만", "Nur ID-Verbindungen", "Connexion par ID uniquement", "Solo por ID", "Somente por ID", "Yalnızca kimlikle", "חיבור לפי מזהה בלבד"}},
   {"ID/IP 双模式", {"ID/IP 双模式", "ID and direct IP", "По ID и напрямую по IP", "ID/IP 雙模式", "ID と IP 直接接続", "ID 및 IP 직접 연결", "ID und Direkt-IP", "ID et IP directe", "ID e IP directa", "ID e IP direto", "Kimlik ve doğrudan IP", "מזהה ו-IP ישיר"}},
   {"服务器升级中", {"服务器升级中", "Server upgrade in progress", "Сервер обновляется", "伺服器升級中", "サーバーをアップグレード中", "서버 업그레이드 중", "Server wird aktualisiert", "Mise à niveau du serveur en cours", "Actualización del servidor en curso", "Atualização do servidor em andamento", "Sunucu güncelleniyor", "שדרוג השרת מתבצע כעת"}},
+  {"旧身份待确认，尚未连接服务器", {"旧身份待确认，尚未连接服务器", "Old identity needs confirmation; not connected", "Подтвердите прежний ID; сервер не подключён", "舊身分待確認，尚未連線至伺服器", "旧 ID の確認待ち・サーバー未接続", "이전 ID 확인 대기 중 · 서버 연결 안 됨", "Bisherige ID bestätigen; nicht verbunden", "Ancien ID à confirmer ; non connecté", "ID anterior pendiente de confirmar; sin conexión", "ID anterior aguardando confirmação; desconectado", "Önceki kimlik onay bekliyor; bağlı değil", "נדרש אישור למזהה הישן; אין חיבור"}},
+  {"确认旧设备身份", {"确认旧设备身份", "Confirm old device identity", "Подтвердить прежний ID", "確認舊裝置身分", "旧デバイス ID を確認", "이전 기기 ID 확인", "Bisherige Geräte-ID bestätigen", "Confirmer l’ancien ID", "Confirmar identidad anterior", "Confirmar identidade anterior", "Önceki cihaz kimliğini onayla", "אישור זהות המכשיר הישנה"}},
+  {"旧缓存未记录签发服务器。仅在确认旧 ID 属于所示服务器时使用。注册新 ID 后，其他设备需更新 ID 和密码。取消会继续等待。", {"旧缓存未记录签发服务器。仅在确认旧 ID 属于所示服务器时使用。注册新 ID 后，其他设备需更新 ID 和密码。取消会继续等待。", "Old caches do not identify the issuing server. Use the old ID only if it belongs to the server shown. A new ID changes the ID and password used by other devices. Cancel keeps waiting.", "Старый кэш не хранит выдавший ID сервер. Используйте прежний ID, только если он принадлежит указанному серверу. При новом ID другим устройствам нужны новые ID и пароль. Отмена оставит ожидание.", "舊快取未記錄簽發伺服器。僅在確認舊 ID 屬於所示伺服器時使用。註冊新 ID 後，其他裝置需更新 ID 和密碼。取消會繼續等待。", "旧キャッシュには発行元サーバーが記録されていません。表示中のサーバーが発行元の場合のみ旧 ID を使用してください。新規登録すると、接続する端末で ID とパスワードの更新が必要です。キャンセルすると確認待ちを続けます。", "이전 캐시에는 ID를 발급한 서버가 기록되어 있지 않습니다. 표시된 서버에서 발급한 ID인 경우에만 사용하세요. 새 ID를 등록하면 다른 기기에서 ID와 비밀번호를 갱신해야 합니다. 취소하면 계속 대기합니다.", "Im alten Cache fehlt der ausstellende Server. Die bisherige ID nur nutzen, wenn sie zu diesem Server gehört. Bei einer neuen ID müssen andere Geräte ID und Passwort aktualisieren. Abbrechen wartet weiter.", "L’ancien cache ne précise pas le serveur émetteur. N’utilisez l’ancien ID que s’il appartient au serveur affiché. Un nouvel ID impose de mettre à jour ID et mot de passe sur les autres appareils. Annuler laisse en attente.", "La caché antigua no identifica al servidor emisor. Use el ID anterior solo si pertenece al servidor mostrado. Un ID nuevo requiere actualizar ID y contraseña en los otros dispositivos. Cancelar mantiene la espera.", "O cache antigo não identifica o servidor emissor. Use o ID anterior só se pertencer ao servidor exibido. Um novo ID exige atualizar ID e senha nos outros dispositivos. Cancelar mantém a espera.", "Eski önbellek kimliği veren sunucuyu kaydetmez. Eski kimliği yalnızca gösterilen sunucuya aitse kullanın. Yeni kimlikte diğer cihazların kimlik ve parolayı güncellemesi gerekir. İptal ederseniz beklenir.", "המטמון הישן אינו מציין איזה שרת הנפיק את המזהה. השתמשו במזהה הישן רק אם הוא שייך לשרת המוצג. מזהה חדש מחייב עדכון מזהה וסיסמה במכשירים האחרים. ביטול משאיר את ההמתנה."}},
+  {"使用旧 ID 登录", {"使用旧 ID 登录", "Sign in with old ID", "Войти с прежним ID", "使用舊 ID 登入", "旧 ID でログイン", "이전 ID로 로그인", "Mit bisheriger ID anmelden", "Se connecter avec l’ancien ID", "Entrar con el ID anterior", "Entrar com o ID anterior", "Eski kimlikle giriş yap", "כניסה עם המזהה הישן"}},
+  {"注册新 ID（保留旧备份）", {"注册新 ID（保留旧备份）", "Register new ID (keep backup)", "Новый ID (сохранить копию)", "註冊新 ID（保留舊備份）", "新しい ID を登録（バックアップ保持）", "새 ID 등록 (백업 유지)", "Neue ID registrieren (Backup behalten)", "Nouvel ID (garder la sauvegarde)", "Nuevo ID (conservar copia)", "Novo ID (manter backup)", "Yeni kimlik kaydet (yedeği koru)", "מזהה חדש (שמירת הגיבוי)"}},
+  {"身份选择未完成，请重试。旧身份已保留。", {"身份选择未完成，请重试。旧身份已保留。", "The identity choice could not be completed. Retry; the old identity was kept.", "Не удалось применить выбор. Повторите; прежний ID сохранён.", "身分選擇未完成，請重試。舊身分已保留。", "ID の選択を完了できませんでした。再試行してください。旧 ID は保持されています。", "ID 선택을 완료하지 못했습니다. 다시 시도하세요. 이전 ID는 보존되었습니다.", "Die Auswahl konnte nicht abgeschlossen werden. Erneut versuchen; die bisherige ID bleibt erhalten.", "Le choix n’a pas pu être appliqué. Réessayez ; l’ancienne identité a été conservée.", "No se pudo completar la elección. Reintente; se conservó la identidad anterior.", "Não foi possível concluir a escolha. Tente novamente; a identidade anterior foi mantida.", "Kimlik seçimi tamamlanamadı. Yeniden deneyin; eski kimlik korundu.", "לא ניתן להשלים את הבחירה. נסו שוב; הזהות הישנה נשמרה."}},
 };
 
 struct NamedTranslation { const char* name; const char* literal; };
@@ -1088,6 +1094,12 @@ inline constexpr NamedTranslation kNamedTranslations[] = {
   {"signaling_proxy_hint", "proxy:8080（留空直连）"},
   {"signaling_proxy_invalid", "代理地址无效。请输入网络管理员提供的 HTTP 代理，例如 proxy.example:8080。"},
   {"server_upgrading", "服务器升级中"},
+  {"legacy_identity_pending", "旧身份待确认，尚未连接服务器"},
+  {"confirm_legacy_identity", "确认旧设备身份"},
+  {"legacy_identity_prompt", "旧缓存未记录签发服务器。仅在确认旧 ID 属于所示服务器时使用。注册新 ID 后，其他设备需更新 ID 和密码。取消会继续等待。"},
+  {"legacy_identity_reuse", "使用旧 ID 登录"},
+  {"legacy_identity_new", "注册新 ID（保留旧备份）"},
+  {"legacy_identity_failed", "身份选择未完成，请重试。旧身份已保留。"},
 };
 inline constexpr const char* kSlintLiterals[] = {
   "此端口已被占用，",
@@ -1713,7 +1725,13 @@ inline constexpr const char* kSlintLiterals[] = {
   X(signaling_proxy) \
   X(signaling_proxy_hint) \
   X(signaling_proxy_invalid) \
-  X(server_upgrading)
+  X(server_upgrading) \
+  X(legacy_identity_pending) \
+  X(confirm_legacy_identity) \
+  X(legacy_identity_prompt) \
+  X(legacy_identity_reuse) \
+  X(legacy_identity_new) \
+  X(legacy_identity_failed)
 
 }  // namespace localization
 }  // namespace crossdesk

@@ -211,6 +211,18 @@ function setup_targets()
             add_files("apps/desktop/src/platform/common/posix_instance_activation.cpp")
         end
 
+    target("server_identity_store_test")
+        set_kind("binary")
+        set_default(false)
+        add_packages("nlohmann_json", "asio")
+        add_includedirs("apps/desktop/src", "libs/controller/include",
+            "deps/submodules/minirtc/src/api", "deps/submodules/minirtc/src/common")
+        add_files("apps/desktop/tests/server_identity_store_test.cpp")
+        add_files("deps/submodules/minirtc/src/rtc/address_api.cpp")
+        if is_os("windows") then
+            add_syslinks("Ws2_32")
+        end
+
     target("repository_structure_test")
         set_kind("binary")
         set_default(false)

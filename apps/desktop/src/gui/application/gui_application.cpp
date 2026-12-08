@@ -1664,17 +1664,14 @@ int GuiApplication::Run(bool login_launch) {
                   "%d", signal_port);
   }
 
-#if defined(__linux__) && !defined(__OHOS__)
   try {
     if (!InitializeSettings()) return -1;
-  } catch (const std::system_error&) {
+  } catch (const std::exception& error) {
     // Credential I/O errors are logged by SettingsManager. Exit cleanly rather
     // than initializing a new identity or crashing with an uncaught exception.
+    LOG_ERROR("Cannot initialize settings; existing data was kept: {}", error.what());
     return -1;
   }
-#else
-  if (!InitializeSettings()) return -1;
-#endif
 #ifdef _WIN32
   // Older credential caches and trust stores are available after settings initialization.
   std::string autostart_migration_error;
@@ -2432,6 +2429,13 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     if (ForceSignalReconnect(register_device) != 0) {
       LOG_WARN("Signal reconnect could not be started");
       offline_warning_text_ = localization::host_reconnect_failed[localization_language_index_];
+      show_offline_warning_window_ = true;
+    }
+  });
+  main->on_legacy_identity_resolve_requested([this](bool reuse,
+      slint::SharedString endpoint, slint::SharedString id) {
+    if (!ResolveLegacyIdentity(reuse, std::string(endpoint), std::string(id))) {
+      offline_warning_text_ = localization::legacy_identity_failed[localization_language_index_];
       show_offline_warning_window_ = true;
     }
   });
@@ -4483,6 +4487,9 @@ void GuiApplication::SyncMainWindow() {
 #endif
     main->set_signal_connected(signal_online);
     main->set_identity_rejected(identity_rejected);
+    main->set_legacy_identity_pending(LegacyIdentityPending());
+    main->set_legacy_device_id(UiText(settings_.LegacyDeviceId()));
+    main->set_legacy_server(UiText(settings_.SelfHostedEndpoint()));
     main->set_signal_reconnecting(signal_reconnecting);
     main->set_server_restarting(IdConnectionsAllowed() && server_restarting);
     main->set_signal_tls_error(signal_status_ ==
@@ -7165,6 +7172,32 @@ void GuiApplication::LoadHistoryWorkspace() {
   gallery::Workspace shared;
   if (shared.Load(std::filesystem::path(cache_path_) / "deskhub.json"))
     ui_->gallery.stream_settings = shared.stream_settings;
+}
+
+bool GuiApplication::LegacyIdentityPending() const {
+  if (!IdConnectionsAllowed() || !config_center_->IsSelfHosted()) return false;
+#ifdef _WIN32
+  if (managed_host_frontend_)
+    return local_host_ && local_host_->Connected() &&
+        local_host_status_.values.value("legacy_identity_pending", false);
+#endif
+  return settings_.LegacyIdentityPending();
+}
+
+bool GuiApplication::ResolveLegacyIdentity(bool reuse, const std::string& endpoint,
+                                           const std::string& expected_id) {
+  if (!LegacyIdentityPending() || HasActiveSession() ||
+      expected_id.empty() || endpoint != settings_.SelfHostedEndpoint() ||
+      expected_id != settings_.LegacyDeviceId())
+    return false;
+#ifdef _WIN32
+  if (managed_host_frontend_)
+    return SendLocalHostCommand({{"op", "legacy_identity"}, {"reuse", reuse},
+        {"server", endpoint}, {"device", expected_id}});
+#endif
+  if (!settings_.ChooseLegacyIdentity(reuse, endpoint, expected_id)) return false;
+  ApplySettingsFromConfig(true);
+  return true;
 }
 
 void GuiApplication::ApplySettingsFromConfig(bool reconnect) {
