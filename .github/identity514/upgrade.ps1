@@ -9,7 +9,7 @@ $userCache = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'C
 $state = Join-Path $env:RUNNER_TEMP 'upgrade-514'
 $machine = Join-Path $env:ProgramData 'CrossDeskUnattended/shared-identity.json'
 $taskName = 'CrossDesk514-' + $env:GITHUB_RUN_ID
-function Check514([bool]$Value) { if (!$Value) { throw 'Isolated upgrade assertion failed' } }
+function Check514([bool]$Value) { if (!$Value) { $line=(Get-PSCallStack)[1].ScriptLineNumber; throw "Isolated upgrade assertion failed at line $line" } }
 function Cli514([string]$Executable,[string[]]$CliArgs,[int]$ExitCode=0) {
   $start = [Diagnostics.ProcessStartInfo]::new($Executable)
   $start.UseShellExecute = $false; $start.CreateNoWindow = $true
@@ -18,7 +18,7 @@ function Cli514([string]$Executable,[string[]]$CliArgs,[int]$ExitCode=0) {
   $process = [Diagnostics.Process]::Start($start)
   if (!$process.WaitForExit(20000)) { $process.Kill(); throw 'Maintenance timed out' }
   $output = $process.StandardOutput.ReadToEnd(); $errorText = $process.StandardError.ReadToEnd()
-  Check514 ($process.ExitCode -eq $ExitCode)
+  if($process.ExitCode -ne $ExitCode){throw "Maintenance exit code $($process.ExitCode), expected $ExitCode"}
   Check514 (!$errorText -and !$output.Contains('abcd12'))
   return $output | ConvertFrom-Json
 }
@@ -54,10 +54,12 @@ try {
   $sentinel = (Get-FileHash (Join-Path $install 'CrossDesk.exe')).Hash
   $installer = Join-Path $candidatePath 'installer.exe'
   $process = Start-Process -FilePath $installer -ArgumentList "/S /CROSSDESK_UPDATE /D=$install" -WindowStyle Hidden -PassThru -Wait
+  Write-Host "Installer preflight exit code: $($process.ExitCode)"
   Check514 ($process.ExitCode -ne 0)
   Check514 ((Get-FileHash (Join-Path $install 'CrossDesk.exe')).Hash -eq $sentinel -and (Get-FileHash $machine).Hash -eq $beforeMachine)
   $result.installer_refused_before_replace = $true
   $process = Start-Process -FilePath $installer -ArgumentList "/S /CROSSDESK_UPDATE /IDENTITY_REUSE=a.example:443 /IDENTITY_DEVICE=123456789 /D=$install" -WindowStyle Hidden -PassThru -Wait
+  Write-Host "Installer consent exit code: $($process.ExitCode)"
   Check514 ($process.ExitCode -eq 0)
   $installed = Join-Path $install 'CrossDesk.exe'
   Check514 ((Get-FileHash $installed).Hash -eq (Get-FileHash $exe).Hash)
