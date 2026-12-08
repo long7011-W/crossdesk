@@ -89,7 +89,7 @@ jobs:
         uses: actions/cache/save@v5
         with:
           path: D:\xmake_global\.xmake\packages
-          key: Windows-514-dev-dependencies-${{ github.run_id }}
+          key: Windows-xmake-deps-intel-514-${{ github.run_id }}
       - name: Upload exact candidate packages
         if: always()
         uses: actions/upload-artifact@v6
