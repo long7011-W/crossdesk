@@ -157,7 +157,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Real SYSTEM host GUI and independent server databases
         run: |
-          $server = @(Get-ChildItem .github/test-server -Recurse -File -Filter credential_server_fixture.exe)
+          $server = @(Get-ChildItem $env:GITHUB_WORKSPACE -Recurse -File -Filter credential_server_fixture.exe)
           if ($server.Count -ne 1) { throw 'Expected freshly built official server fixture' }
           try {
             & .github/identity-sync/service-smoke.ps1 -ClientDirectory service-test-client -ServerFixture $server[0].FullName -ExpectedClientCommit $env:GITHUB_SHA
