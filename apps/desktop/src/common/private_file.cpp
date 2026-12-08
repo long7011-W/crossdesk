@@ -295,11 +295,12 @@ std::string ReadLegacy(const std::filesystem::path& path) {
       read == contents.size(), "Cannot read legacy file");
   return contents;
 #else
-  const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+  const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
   Require(fd >= 0, "Cannot open legacy file");
   FILE* raw = fdopen(fd, "rb");
   if (!raw) { close(fd); throw std::runtime_error("Cannot open legacy file"); }
-  const std::unique_ptr<FILE, decltype(&fclose)> input(raw, fclose);
+  const auto close_file = [](FILE* file) { fclose(file); };
+  const std::unique_ptr<FILE, decltype(close_file)> input(raw, close_file);
   struct stat status{};
   Require(fstat(fd, &status) == 0 && S_ISREG(status.st_mode) && status.st_uid == geteuid() &&
       status.st_nlink == 1 && status.st_size >= 0 && status.st_size <= 64 * 1024,
@@ -318,6 +319,7 @@ void EnsureDirectory(const std::filesystem::path& directory, bool protect_existi
 #ifdef _WIN32
   CreatePrivateDirectory(directory, protect_existing);
 #else
+  (void)protect_existing;
   std::filesystem::create_directories(directory);
   struct stat status{};
   Require(lstat(directory.c_str(), &status) == 0 && S_ISDIR(status.st_mode) &&

@@ -4,6 +4,9 @@
 #include <cassert>
 #include <iostream>
 #include "common/identity_migration.h"
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 using namespace crossdesk;
 namespace migration = crossdesk::identity_migration;
@@ -82,6 +85,11 @@ int main(int argc, char** argv) try {
   std::filesystem::create_hard_link(old, root / "linked-cache", link_error);
   if (link_error) throw std::runtime_error("test could not create hard link: " + link_error.message());
   Rejected([&] { private_file::ReadLegacy(root / "linked-cache"); });
+#ifndef _WIN32
+  const auto pipe = root / "pipe-cache";
+  assert(mkfifo(pipe.c_str(), 0600) == 0);
+  Rejected([&] { private_file::ReadLegacy(pipe); }); // Reject without waiting for a writer.
+#endif
   std::cout << "offline migration: readonly status, explicit choices, restart, stale targets, pending password and linked files passed\n";
 } catch (const std::exception& error) {
   std::cerr << "migration test failed: " << error.what() << '\n';
