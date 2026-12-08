@@ -411,12 +411,14 @@ void DispatchMain(dispatch_block_t block) {
 - (BOOL)isControllerGenerationCurrent:(uint64_t)generation;
 - (void)handleVideoFrame:(const MiniRtcVideoFrame *)frame
                 sourceID:(const char *)sourceID
-            sourceIDSize:(size_t)sourceIDSize;
+            sourceIDSize:(size_t)sourceIDSize
+    controllerGeneration:(uint64_t)controllerGeneration;
 - (void)enqueueVideoPixelBuffer:(CVPixelBufferRef)pixelBuffer
                            width:(NSInteger)width
                           height:(NSInteger)height
-                   captureUptime:(NSTimeInterval)captureUptime;
-- (void)resetVideoDelivery;
+                   captureUptime:(NSTimeInterval)captureUptime
+              deliveryGeneration:(uint64_t)generation;
+- (void)resetVideoDeliveryForDisplay:(int)display;
 - (void)notifyVideoSettings:(crossdesk::VideoSettings)settings
                 generation:(uint64_t)generation;
 - (void)handleAudio:(const char *)data size:(size_t)size generation:(uint64_t)generation;
@@ -445,11 +447,11 @@ void OnVideoFrame(const MiniRtcVideoFrame *frame, const char *, size_t,
                   void *user_data) {
   auto *context = static_cast<CallbackContext *>(user_data);
   CrossDeskRTCBridge *owner = context ? context->owner : nil;
-  if (owner && context->role == PeerRole::Controller && frame &&
-      [owner isControllerGenerationActive:context->generation]) {
+  if (owner && context->role == PeerRole::Controller && frame) {
     [owner handleVideoFrame:frame
                    sourceID:source_id
-               sourceIDSize:source_id_size];
+               sourceIDSize:source_id_size
+       controllerGeneration:context->generation];
   }
 }
 
@@ -596,6 +598,23 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   return [NSString stringWithUTF8String:crossdesk::mobile_controller::UpdateGameLayout(request.UTF8String ?: "").c_str()];
 }
 
++ (NSURL *)diagnosticDirectory {
+  NSURL *support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
+                                                       inDomains:NSUserDomainMask].firstObject;
+  NSURL *directory = [support URLByAppendingPathComponent:@"CrossDeskMobile/Diagnostics" isDirectory:YES];
+  if (![NSFileManager.defaultManager createDirectoryAtURL:directory withIntermediateDirectories:YES
+                                               attributes:@{NSFilePosixPermissions: @0700} error:nil]) return nil;
+  if (![directory setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil]) return nil;
+  return directory;
+}
+
++ (NSString *)diagnosticReport:(NSString *)host port:(NSInteger)port lastFailure:(BOOL)failure {
+  char report[2048]{};
+  MiniRtcReadDiagnosticReport(self.diagnosticDirectory.fileSystemRepresentation, host.UTF8String,
+                              (int)port, failure, report, sizeof(report));
+  return [NSString stringWithUTF8String:report];
+}
+
 + (NSString *)historyEndpoint:(NSString *)host port:(NSInteger)port {
   const auto endpoint = crossdesk::HistoryServerEndpoint(host.UTF8String ?: "", static_cast<int>(port));
   return [NSString stringWithUTF8String:endpoint.c_str()];
@@ -687,7 +706,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
       [self destroyIdentityPeer];
     });
   }
-  [self resetVideoDelivery];
+  [self resetVideoDeliveryForDisplay:0];
   std::lock_guard<std::mutex> lock(_videoPoolMutex);
   if (_videoPool) {
     CVPixelBufferPoolRelease(_videoPool);
@@ -1027,12 +1046,17 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
 }
 
 - (void)requestKeyFrame {
+  const auto generation = _activeControllerGeneration.load();
+  const int display = _selectedDisplay.load();
   dispatch_async(_rtcQueue, ^{
-    if (self->_state->controller_peer) {
-      const std::string stream = crossdesk::MakeDisplayStreamId(
-          static_cast<size_t>(self->_selectedDisplay.load()));
-      MiniRtcRequestVideoKeyFrame(self->_state->controller_peer, stream.c_str());
-    }
+    if (![self isControllerGenerationActive:generation] ||
+        !self->_state->controller_peer || display != self->_selectedDisplay.load()) return;
+    const auto& target = self->_state->pending_remote_id;
+    const auto id = target.find(':') == std::string::npos
+        ? target : self->_state->direct.RemotePeerId();
+    const auto stream = crossdesk::MakeDisplayStreamId(static_cast<size_t>(display));
+    MiniRtcRequestRemoteVideoKeyFrame(self->_state->controller_peer, id.data(),
+                                    id.size(), stream.c_str());
   });
 }
 
@@ -1169,9 +1193,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
 
 - (void)switchToDisplay:(NSInteger)displayIndex {
   if (displayIndex < 0 || displayIndex >= 8) return;
-  [self resetVideoDelivery];
-  _selectedDisplay.store(static_cast<int>(displayIndex));
-  _receivedVideoFrames.store(0);
+  [self resetVideoDeliveryForDisplay:static_cast<int>(displayIndex)];
   RemoteAction action{};
   action.type = ControlType::display_id;
   action.d = static_cast<int>(displayIndex);
@@ -1381,6 +1403,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
                              &_state->identity_context);
   _state->identity_peer = MiniRtcCreatePeerWithSignalingProxy(
       &params, nullptr, MiniRtcVideoCodec::H264, _state->signaling_proxy.c_str());
+  MiniRtcSetDiagnosticDirectory(_state->identity_peer, CrossDeskRTCBridge.diagnosticDirectory.fileSystemRepresentation);
   NSString *cache = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
   MiniRtcSetAnnouncementCacheDirectory(_state->identity_peer,
       [cache stringByAppendingPathComponent:@"CrossDeskMobile/AnnouncementCatalog"].fileSystemRepresentation);
@@ -1410,6 +1433,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
                              &_state->controller_context);
   _state->controller_peer = MiniRtcCreatePeerWithSignalingProxy(
       &params, nullptr, MiniRtcVideoCodec::H264, _state->signaling_proxy.c_str());
+  MiniRtcSetDiagnosticDirectory(_state->controller_peer, CrossDeskRTCBridge.diagnosticDirectory.fileSystemRepresentation);
   if (!_state->controller_peer) {
     _activeControllerGeneration.store(0);
     [self handleConnectionState:CrossDeskConnectionStateFailed
@@ -1502,9 +1526,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
     _state->incoming_files.clear();
     _state->outgoing_files.clear();
   }
-  _selectedDisplay.store(0);
-  _receivedVideoFrames.store(0);
-  [self resetVideoDelivery];
+  [self resetVideoDeliveryForDisplay:0];
 }
 
 - (void)handleSignalState:(CrossDeskSignalState)state
@@ -1763,9 +1785,6 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
       const std::string host_info = DeviceTrustIdentity::Advertise(action.to_json());
       MiniRtcSendReliableDataFrame(self->_state->controller_peer, host_info.data(),
                             host_info.size(), kControlStream);
-      const std::string stream = crossdesk::MakeDisplayStreamId(
-          static_cast<size_t>(self->_selectedDisplay.load()));
-      MiniRtcRequestVideoKeyFrame(self->_state->controller_peer, stream.c_str());
     });
   }
   DispatchMain(^{
@@ -1800,12 +1819,21 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
 
 - (void)handleVideoFrame:(const MiniRtcVideoFrame *)frame
                 sourceID:(const char *)sourceID
-            sourceIDSize:(size_t)sourceIDSize {
+            sourceIDSize:(size_t)sourceIDSize
+    controllerGeneration:(uint64_t)controllerGeneration {
   if (!frame || frame->width == 0 || frame->height == 0) return;
+  uint64_t generation;
+  int display;
+  {
+    std::lock_guard<std::mutex> lock(_pendingVideoMutex);
+    if (![self isControllerGenerationActive:controllerGeneration]) return;
+    generation = _videoDeliveryGeneration;
+    display = _selectedDisplay.load();
+  }
   if (sourceID && sourceIDSize > 0) {
     const std::string source(sourceID, sourceIDSize);
     const std::string expected = crossdesk::MakeDisplayStreamId(
-        static_cast<size_t>(_selectedDisplay.load()));
+        static_cast<size_t>(display));
     if (source != expected) return;
   }
   // Translate the transport's calibrated capture time once, while the peer is
@@ -1833,7 +1861,8 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
     [self enqueueVideoPixelBuffer:pixel_buffer
                             width:frame->width
                            height:frame->height
-                    captureUptime:capture_uptime];
+                    captureUptime:capture_uptime
+               deliveryGeneration:generation];
     return;
   }
 
@@ -1926,21 +1955,23 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   [self enqueueVideoPixelBuffer:pixel_buffer
                           width:frame_width
                          height:frame_height
-                  captureUptime:capture_uptime];
+                  captureUptime:capture_uptime
+             deliveryGeneration:generation];
   CVPixelBufferRelease(pixel_buffer);
 }
 
 - (void)enqueueVideoPixelBuffer:(CVPixelBufferRef)pixelBuffer
                            width:(NSInteger)width
                           height:(NSInteger)height
-                   captureUptime:(NSTimeInterval)captureUptime {
+                   captureUptime:(NSTimeInterval)captureUptime
+              deliveryGeneration:(uint64_t)generation {
   if (!pixelBuffer) return;
 
-  CVPixelBufferRetain(pixelBuffer);
   bool should_schedule = false;
-  uint64_t generation = 0;
   {
     std::lock_guard<std::mutex> lock(_pendingVideoMutex);
+    if (generation != _videoDeliveryGeneration) return;
+    CVPixelBufferRetain(pixelBuffer);
     if (_pendingVideoBuffer) {
       CVPixelBufferRelease(_pendingVideoBuffer);
     }
@@ -1948,7 +1979,6 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
     _pendingVideoWidth = width;
     _pendingVideoHeight = height;
     _pendingVideoCaptureUptime = captureUptime;
-    generation = _videoDeliveryGeneration;
     if (!_videoDeliveryScheduled) {
       _videoDeliveryScheduled = true;
       should_schedule = true;
@@ -1995,11 +2025,13 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   });
 }
 
-- (void)resetVideoDelivery {
+- (void)resetVideoDeliveryForDisplay:(int)display {
   CVPixelBufferRef pending_buffer = nullptr;
   {
     std::lock_guard<std::mutex> lock(_pendingVideoMutex);
     ++_videoDeliveryGeneration;
+    _selectedDisplay.store(display);
+    _receivedVideoFrames.store(0);
     pending_buffer = _pendingVideoBuffer;
     _pendingVideoBuffer = nullptr;
     _pendingVideoWidth = 0;

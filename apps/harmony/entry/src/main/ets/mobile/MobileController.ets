@@ -12,6 +12,7 @@ import { AnnouncementInbox, AnnouncementItem, AnnouncementRequest, AnnouncementR
 import { VideoSettings, VideoValues, NetworkStatistics, NetworkReport, RecentPresence, PresenceMessage, asciiKey } from './ControllerModels';
 
 interface Command {
+  surfaceEpoch?: number;
   contacts?: number[][];
   modifiers?: number[];
   trustKey?: string;
@@ -24,6 +25,7 @@ interface Command {
   preference?: number; blockLocalInput?: boolean; request?: number; path?: string; name?: string; body?: string; local?: boolean;
 }
 interface NativeEvent {
+  surfaceEpoch?: number;
   shape?: number; hotX?: number; hotY?: number; scale?: number;
   type: string; session: number; connection?: number; status?: number; controller?: boolean; generation?: number;
   id?: string; identity?: string; message?: Object; report?: NetworkReport; width?: number; height?: number;
@@ -179,6 +181,7 @@ export class MobileController {
   private remoteVersion: string = '';
   private receivedHostInfo: boolean = false;
   private videoSurface: string = '0';
+  private surfaceEpoch: number = 0;
   private previewEligible: boolean = false;
   private historySaved: boolean = false;
   private previewPending: boolean = false;
@@ -302,6 +305,16 @@ export class MobileController {
   navigate(page: string): void {
     if (page === 'settings') this.selectProfile('');
     this.uiEpoch++; this.state.page = page; this.state.modal = '';
+  }
+  async copyDiagnostics(failure: boolean): Promise<void> {
+    try {
+      const report = bridge.mobileDiagnosticReport(JSON.stringify({ directory: this.store.directory,
+        host: this.state.server, port: Number(this.state.port), failure: failure }));
+      if (!report) throw new Error('diagnostics unavailable');
+      await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN,
+        `CrossDesk ${this.state.version} (HarmonyOS)\n${report}`));
+      this.toast(tr("已复制到剪贴板"));
+    } catch { this.toast(tr("复制失败，请重试")); }
   }
   async pairingInfo(copy: boolean): Promise<void> {
     try {
@@ -624,8 +637,12 @@ export class MobileController {
   }
   saveFile(): void { if (this.state.receivedPath) this.platform.save(this.state.receivedPath, this.state.receivedName); }
   surface(id: string, controller?: XComponentController): void {
-    this.videoSurface = id;
-    this.send({ op: 'surface', id: id }); if (controller) this.platform.surface(controller, this.state.width, this.state.height);
+    if (id !== this.videoSurface) {
+      this.videoSurface = id;
+      this.state.hasFrame = false;
+      this.send({ op: 'surface', id: id, surfaceEpoch: ++this.surfaceEpoch });
+    }
+    if (controller) this.platform.surface(controller, this.state.width, this.state.height);
   }
   async checkLocal(manual: boolean = false): Promise<void> {
     if (!this.state.consent || !this.foreground || this.checkingLocal) return;
@@ -770,6 +787,7 @@ export class MobileController {
     else if (e.type === 'data' && e.message) this.data(e.message as ControlData);
     else if (e.type === 'cursor') this.receiveCursor(e);
     else if (e.type === 'frame') {
+      if (this.videoSurface === '0' || e.surfaceEpoch !== this.surfaceEpoch) return;
       if (e.displayId !== undefined && e.displayId !== this.state.selectedDisplay) return;
       const width = e.width ?? 16, height = e.height ?? 9;
       if (!this.state.hasFrame || width !== this.state.width || height !== this.state.height) {

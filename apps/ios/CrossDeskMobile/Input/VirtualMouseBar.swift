@@ -9,7 +9,7 @@ struct VirtualMouseLayout {
     let arrowOffset: CGSize
     let pan: CGSize
 
-    init(video: CGRect, controls: CGSize, keyboard: CGRect?, target preferred: CGPoint?,
+    init(video: CGRect, surface: CGRect, controls: CGSize, keyboard: CGRect?, target preferred: CGPoint?,
          fixedPicture: Bool = false, followsPointer: Bool = false, manualCenter: CGPoint? = nil,
          targetBounds: CGRect = RemoteMouseInput.desktopBounds) {
         self.targetBounds = targetBounds
@@ -35,16 +35,18 @@ struct VirtualMouseLayout {
         }
         center = CGPoint(x: x + size.width / 2, y: barY + size.height / 2)
         let displacement = CGSize(width: x - projected.x, height: barY - lift - projected.y)
+        let desiredPan: CGSize
         if fixedPicture {
-            pan = .zero
+            desiredPan = .zero
         } else if followsPointer {
-            pan = displacement
+            desiredPan = displacement
         } else {
             // Moving the panel independently must not pan the video.
             let tipX = min(max(projected.x, 0), max(0, controls.width - 1))
             let tipY = min(max(projected.y, 0), max(0, controls.height - 1))
-            pan = CGSize(width: tipX - projected.x, height: tipY - projected.y)
+            desiredPan = CGSize(width: tipX - projected.x, height: tipY - projected.y)
         }
+        pan = RemoteVideoGeometry.boundedPointerPan(desiredPan, video: video, surface: surface)
         arrowOffset = CGSize(width: pan.width - displacement.width, height: pan.height - displacement.height)
     }
 }
@@ -54,7 +56,7 @@ struct VirtualMouseBar: View {
     static let pointerLift: CGFloat = 24
     let input: RemoteMouseInput
     let shape: Int
-    let bitmap: RemoteCursorBitmapView?
+    let bitmap: RemoteCursorBitmap?
     let center: CGPoint
     let arrowOffset: CGSize
     let dragGrip: (CGSize) -> Void
@@ -75,12 +77,11 @@ struct VirtualMouseBar: View {
                                 y: arrowOffset.height - Self.pointerLift - bitmap.hotspot.y)
                         .allowsHitTesting(false)
                 } else if shape != 1 {
-                    let scale: CGFloat = 4 / 3
+                    let halfSide = RemoteCursorGlyph.side / 2
                     let offset = RemoteCursorGlyph.hotspotOffset(for: shape)
                     RemoteCursorGlyph(shape: shape)
-                        .scaleEffect(scale, anchor: .topLeading)
-                        .offset(x: arrowOffset.width + (offset.x - 7.5) * scale,
-                                y: arrowOffset.height - Self.pointerLift + (offset.y - 7.5) * scale)
+                        .offset(x: arrowOffset.width + offset.x - halfSide,
+                                y: arrowOffset.height - Self.pointerLift + offset.y - halfSide)
                         .allowsHitTesting(false)
                 }
             }

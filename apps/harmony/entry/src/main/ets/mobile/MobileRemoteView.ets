@@ -16,6 +16,8 @@ interface WarningObstacle { x: number; y: number; width: number; height: number;
 const mouseBarWidth: number = 140;
 const mouseBarHeight: number = 68;
 const mousePointerLift: number = 24;
+// The arrow paints 21.5 of the SVG viewBox's 48 units.
+const cursorGlyphSize: number = 15 * 48 / 21.5;
 const orbSize: number = 54;
 const orbDragThreshold: number = 10;
 const editGameControlsId: number = 14;
@@ -33,7 +35,6 @@ export struct MobileRemoteView {
   @State private cursorPixels: image.PixelMap | undefined = undefined;
   private cursorBytes?: ArrayBuffer;
   @State private cursorPixelSize: number = 1;
-  @State private cursorAtNativeSize: boolean = true;
   @State private cursorX: number = 0;
   @State private cursorY: number = 0;
   @State private orbDockedLeft: boolean = false;
@@ -153,6 +154,7 @@ export struct MobileRemoteView {
     const bitmap = this.state.cursorBitmap;
     if (this.cursorBytes !== bitmap?.rgba) {
       this.cursorBytes = bitmap?.rgba;
+      this.cursorPixelSize = bitmap ? 1 / bitmap.scale : 1;
       try {
         this.cursorPixels = bitmap ? image.createPixelMapSync(bitmap.rgba, {
           size: { width: bitmap.width, height: bitmap.height },
@@ -193,7 +195,6 @@ export struct MobileRemoteView {
       if (this.lastReset !== this.state.viewportReset) { this.viewport.reset(); this.applyViewport(); }
       this.lastReset = this.state.viewportReset; this.lastRelative = this.state.relative;
     }
-    this.updateCursorScale();
     this.touches.relative = this.state.relative;
     if (this.lastWidth !== this.state.width || this.lastHeight !== this.state.height) {
       this.lastWidth = this.state.width; this.lastHeight = this.state.height; this.fit();
@@ -219,7 +220,7 @@ export struct MobileRemoteView {
       this.viewport.constrain();
     }
     this.videoWidth = this.viewport.baseWidth; this.videoHeight = this.viewport.baseHeight; this.zoom = this.viewport.scale;
-    this.videoLeft = this.viewport.baseLeft + this.viewport.offsetX;
+    this.videoLeft = this.viewport.left() + (this.viewport.width() - this.viewport.baseWidth) / 2;
     this.videoTop = this.viewport.top() + (this.viewport.height() - this.viewport.baseHeight) / 2;
     this.updateCursor();
   }
@@ -237,13 +238,14 @@ export struct MobileRemoteView {
     if (!fixed) this.viewport.fitMouseBar(target.x, target.y, follows ? maxX : this.viewWidth - 1,
       follows ? maxY : this.viewHeight - 1);
     const tipX = this.viewport.left() + target.x * this.viewport.width();
-    const projectedY = this.viewport.topBeforeKeyboardLift() + target.y * this.viewport.height();
+    const projectedY = this.viewport.top() + target.y * this.viewport.height();
     const x = clamp(follows ? tipX : (this.manualMouseBarPosition?.x ?? maxX), 0, maxX);
     const topPadding = follows && !fixed ? mousePointerLift : 0;
     const maxBarY = Math.max(topPadding, this.viewHeight - mouseBarHeight - 8);
     const above = projectedY - height;
     let barY = follows ? projectedY + mousePointerLift : clamp(this.manualMouseBarPosition?.y ?? maxBarY, 0, maxBarY);
-    if (follows && fixed) barY = clamp(barY > maxBarY && above >= 0 ? above : barY, 0, maxBarY);
+    const dockAbove = follows && barY > maxBarY && above >= 0;
+    if (follows) barY = clamp(dockAbove ? above : barY, 0, maxBarY);
     if (this.keyboard) {
       const kb = this.keyboardPosition();
       if (x < kb.x + this.keyboardWidth() && x + mouseBarWidth > kb.x &&
@@ -252,9 +254,11 @@ export struct MobileRemoteView {
           Math.min(maxBarY, kb.y + this.keyboardHeight + 6 + topPadding);
       }
     }
-    if (follows && !fixed) this.viewport.adjustForMouseBar(barY - mousePointerLift - projectedY);
+    if (follows && !fixed) {
+      const desiredTipY = dockAbove ? barY + height : barY - mousePointerLift;
+      this.viewport.adjustForMouseBar(desiredTipY - projectedY);
+    }
     const tipY = this.viewport.top() + target.y * this.viewport.height();
-    if (follows) barY = Math.max(0, barY - this.viewport.keyboardLift());
     if (tipX !== this.mouseTip.x || tipY !== this.mouseTip.y) this.mouseTip = { x: tipX, y: tipY };
     if (x !== this.mouseBarPosition.x || barY !== this.mouseBarPosition.y) this.mouseBarPosition = { x: x, y: barY };
   }
@@ -616,7 +620,11 @@ export struct MobileRemoteView {
     if (value === 'copy' || value === 'paste' || value === 'select_all') { this.controller?.shortcut(value === 'copy' ? 67 : value === 'paste' ? 86 : 65); this.modifiers = []; this.shift = false; return; }
     const names = ['space','Enter','Esc','Tab','↑','↓','←','→']; const codes = [32,13,27,9,38,40,37,39];
     let code = names.includes(value) ? codes[names.indexOf(value)] : /^F([1-9]|1[0-2])$/.test(value) ? 111 + Number(value.substring(1)) : 0;
-    if (!code && (this.modifiers.length || this.layoutKeyboard.shortcutHeld())) { const key = asciiKey(this.shift ? value.toUpperCase() : value); code = key & 255; if (key & 256) this.modifiers = [...this.modifiers, 16]; }
+    if (!code && (this.state.platform === 'windows' || this.modifiers.length || this.layoutKeyboard.shortcutHeld())) {
+      const key = asciiKey(this.shift ? value.toUpperCase() : value);
+      code = key & 255;
+      if (key & 256) this.modifiers = [...this.modifiers, 16];
+    }
     if (code) { this.controller?.chord(code, this.modifiers); this.modifiers = []; }
     else this.controller?.text(this.shift ? value.toUpperCase() : value);
     this.shift = false;
@@ -875,25 +883,11 @@ export struct MobileRemoteView {
       this.Cursor(true)
     }
   }
-  private updateCursorScale(): void {
-    const bitmap = this.state.cursorBitmap;
-    if (!bitmap) return;
-    const display = this.state.displays[this.state.selectedDisplay];
-    const width = (display?.right ?? 0) - (display?.left ?? 0);
-    const height = (display?.bottom ?? 0) - (display?.top ?? 0);
-    const hasDisplay = width > 0 && height > 0;
-    // The surface is measured in vp. Use the unzoomed desktop fit and cap at one physical pixel.
-    const fit = Math.min(this.viewWidth / (hasDisplay ? width : this.state.width),
-      this.viewHeight / (hasDisplay ? height : this.state.height)) / bitmap.scale;
-    const native = this.getUIContext().px2vp(1);
-    this.cursorPixelSize = Math.min(fit, native);
-    this.cursorAtNativeSize = native <= fit;
-  }
   @Builder
   Cursor(virtualMouse: boolean) {
     if (this.cursorPixels && this.state.cursorBitmap) {
       Image(this.cursorPixels).objectFit(ImageFit.Fill)
-        .interpolation(this.cursorAtNativeSize ? ImageInterpolation.None : ImageInterpolation.High)
+        .interpolation(ImageInterpolation.High)
         .width(this.state.cursorBitmap.width * this.cursorPixelSize)
         .height(this.state.cursorBitmap.height * this.cursorPixelSize)
         .position({ x: (virtualMouse ? this.mouseTip.x : this.cursorX) - this.state.cursorBitmap.hotX * this.cursorPixelSize,
@@ -901,9 +895,9 @@ export struct MobileRemoteView {
         .draggable(false).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
     } else {
       Image($rawfile(`cursors/${this.state.cursorShape}.svg`)).syncLoad(true)
-        .width(virtualMouse ? 48 : 38).height(virtualMouse ? 48 : 38)
-        .position({ x: virtualMouse ? this.mouseTip.x - 24 : this.cursorX - 19,
-                    y: virtualMouse ? this.mouseTip.y - 24 : this.cursorY - 19 })
+        .width(cursorGlyphSize).height(cursorGlyphSize)
+        .position({ x: (virtualMouse ? this.mouseTip.x : this.cursorX) - cursorGlyphSize / 2,
+                    y: (virtualMouse ? this.mouseTip.y : this.cursorY) - cursorGlyphSize / 2 })
         .draggable(false).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
     }
   }
@@ -933,7 +927,8 @@ export struct MobileRemoteView {
         }.padding(20).constraintSize({ minWidth: 200 }).backgroundColor('#B0202024').borderRadius(14)
           .position({ x: (this.viewWidth - 200) / 2, y: (this.viewHeight - 104) / 2 }).hitTestBehavior(HitTestMode.None)
       }
-      Column() {}.width('100%').height('100%').id('remoteKeyboardSurface').focusable(!this.shortcutManager).enabled(!this.shortcutManager).defaultFocus(true)
+      Text('').width('100%').height('100%').id('remoteKeyboardSurface').focusOnTouch(true)
+        .focusable(!this.shortcutManager).enabled(!this.shortcutManager).defaultFocus(true)
         .onTouch((e: TouchEvent) => { if (!this.gameActive) this.touch(e); }).onMouse((e: MouseEvent) => { if (!this.gameActive) this.physicalMouse(e); })
         .onHover((inside: boolean) => { if (!inside) this.hideSystemPointer(false); })
         .onHoverMove((event: HoverEvent) => {
@@ -951,7 +946,7 @@ export struct MobileRemoteView {
           this.mouse.scroll(event.getHorizontalAxisValue(), true);
         })
         .onFocus(() => { this.surfaceFocused = true; this.updateKeyboardFocus(); })
-        .onKeyPreIme((e: KeyEvent) => this.layoutKeyboard.preIme(e))
+        .onKeyPreIme((e: KeyEvent) => this.layoutKeyboard.preIme(e, this.state.platform === 'windows'))
         .onKeyEvent((e: KeyEvent) => {
           if (e.keyCode === KeyCode.KEYCODE_BACK || this.shortcutManager || this.menu || this.state.modal || this.state.viewOnly) return false;
           if (e.type !== KeyType.Down && e.type !== KeyType.Up) return false;
@@ -1002,7 +997,7 @@ export struct MobileRemoteView {
       })
       .onAreaChange((_old: Area, next: Area) => {
         this.viewGlobal = { x: Number(next.globalPosition.x), y: Number(next.globalPosition.y) };
-        this.release(); this.viewWidth = Number(next.width); this.viewHeight = Number(next.height); this.fit(); this.updateCursorScale();
+        this.release(); this.viewWidth = Number(next.width); this.viewHeight = Number(next.height); this.fit();
         if (this.orbDragX !== undefined) this.orbDragX = clamp(this.orbDragX, 0, this.viewWidth - orbSize);
         this.orbY = clamp(this.orbY, 8, this.viewHeight - orbSize - 8);
         this.keyboardX = clamp(this.keyboardX, 8, this.viewWidth - this.keyboardWidth() - 8);
