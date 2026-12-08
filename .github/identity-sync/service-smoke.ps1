@@ -98,6 +98,27 @@ function VerifyMigrationOnline406([string]$Port,[string]$Expected){
   }
   throw 'Migration result was not synchronized to the real GUI'
 }
+function WaitExpected514([string]$Id) {
+  $path=Join-Path $env:ProgramData 'CrossDeskUnattended/status.json'
+  for($i=0;$i -lt 90;$i++){
+    if(Test-Path $path){
+      try {
+        $value=Get-Content $path -Raw|ConvertFrom-Json
+        $host514=Get-Process -Id $value.process_id -ErrorAction SilentlyContinue
+        if($value.online -and $value.device_id -eq $Id -and $host514 -and $host514.Path -eq (Join-Path $install 'crossdesk.exe')){return}
+      } catch {}
+    }
+    Start-Sleep 1
+  }
+  throw 'Real host did not authenticate with the expected switched identity'
+}
+function GuiSettings514([string]$Action,[string]$Port='', [string]$Id='') {
+  $arguments=@('-NoProfile','-File','.github/identity-sync/gui-settings-actions.ps1','-ClientPid',$gui406.Id,'-Action',$Action)
+  if($Port){$arguments+=@('-Port',$Port)}
+  if($Id){$arguments+=@('-ExpectedId',$Id)}
+  & "$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe" @arguments
+  if($LASTEXITCODE -ne 0){throw "Actual GUI settings $Action failed"}
+}
 try {
   if($session -eq 0 -or $active -ne $session){throw 'Runner has no matching active console for the real service/GUI; integration remains unverified'}
   if(Get-Service CrossDeskService -ErrorAction SilentlyContinue){throw 'Preserve preexisting service'}
@@ -143,6 +164,35 @@ try {
   }
   if($ids[0] -eq $ids[1] -or $ids[0] -ne $ids[2]){throw 'A/B/A identity restoration failed'}
   $report.identities=$ids; $report.real_gui_ipc=$true; $report.gui_exit_preserved_host=$true
+  # Now switch through actual settings callbacks with the same running service.
+  StartService406
+  WaitExpected514 $ids[0]
+  StartMigrationGui406
+  GuiSettings514 CheckId '' $ids[0]
+  $hostBefore514=(Get-Content (Join-Path $env:ProgramData 'CrossDeskUnattended/status.json') -Raw|ConvertFrom-Json).process_id
+  foreach($choice in @(@{port='19407';id=$ids[1]},@{port='19406';id=$ids[0]})){
+    GuiSettings514 Port $choice.port
+    WaitExpected514 $choice.id
+    GuiSettings514 CheckId '' $choice.id
+    & $tool verify $choice.port $choice.id
+    if($LASTEXITCODE -ne 0){throw 'Hot-switched GUI cache differs from host'}
+    $hostAfter514=(Get-Content (Join-Path $env:ProgramData 'CrossDeskUnattended/status.json') -Raw|ConvertFrom-Json).process_id
+    if($hostAfter514 -ne $hostBefore514){throw 'GUI settings test unexpectedly restarted the host process'}
+  }
+  $report.gui_settings_hot_a_b_a=$true
+  $report.configuration_method='Actual GUI settings edit/save for hot A/B/A; offline snapshot only for restart/public/legacy fixture preparation'
+  CloseMigrationGui406
+  StopService406
+  $publicId514=$env:CROSSDESK_514_PUBLIC_IDENTITY.Substring(0,9)
+  foreach($choice in @(@{port='0';id=$publicId514},@{port='19406';id=$ids[0]},@{port='0';id=$publicId514},@{port='19406';id=$ids[0]})){
+    RunSystem406 switch $choice.port
+    StartService406
+    WaitExpected514 $choice.id
+    VerifyGui406 $choice.port $choice.id
+    StopService406
+  }
+  $report.public_self_hosted_restart_restored=$true
+  $report.public_registered=$true
   RunSystem406 legacy
   StartService406
   StartMigrationGui406

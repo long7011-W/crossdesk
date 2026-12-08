@@ -1,0 +1,86 @@
+name: Issue 514 settings and public identity regression
+on:
+  push:
+    branches: [ci/514-service-regression]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  service:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      XMAKE_GLOBALDIR: D:\xmake_global
+      CROSSDESK_SERVICE_E2E: isolated-406-v1
+      CROSSDESK_SOURCE_DIR: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify reuse of the exact tested product source
+        run: |
+          git diff --exit-code 84151c7c5e7b956fd59510058567c2635ce86bb4 HEAD -- . ':!.github'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/download-artifact@v7
+        with:
+          name: issue-514-dev-service-runtime
+          path: service-test-client
+          run-id: 48111387899
+          github-token: ${{ github.token }}
+      - uses: actions/cache@v5
+        with:
+          path: D:\xmake_global\.xmake\packages
+          key: Windows-514-service-extra-${{ github.run_id }}
+          restore-keys: |
+            Windows-514-service-
+            Windows-xmake-deps-intel-
+      - uses: ./.github/actions/ensure-xmake
+        with:
+          minimum-version: '3.1.1'
+      - name: Build snapshot fixture
+        run: |
+          xmake f -P .github/identity-sync -p windows -a x64 -m release -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake b -P .github/identity-sync -vy service_process_fixture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/checkout@v5
+        with:
+          repository: kunkundi/crossdesk-server
+          ref: a310809ff7104bb7983bc988e85942ab8b111ddb
+          path: .github/test-server
+          persist-credentials: false
+      - name: Build unmodified official server fixture
+        run: |
+          xmake f -P .github/test-server -p windows -a x64 -m release --cxflags=-DNOMINMAX -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake b -P .github/test-server -vy credential_server_fixture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Actual GUI settings and authorized isolated public identity
+        run: |
+          $server = @(Get-ChildItem $env:GITHUB_WORKSPACE -Recurse -File -Filter credential_server_fixture.exe)
+          if ($server.Count -ne 1) { throw 'Expected freshly built official server fixture' }
+          try {
+            . .github/identity-sync/register-public-test.ps1
+            & .github/identity-sync/service-smoke.ps1 -ClientDirectory service-test-client -ServerFixture $server[0].FullName -ExpectedClientCommit 84151c7c5e7b956fd59510058567c2635ce86bb4
+          } finally {
+            $safe = [ordered]@{}
+            $raw = if (Test-Path service-process-result.json) { Get-Content service-process-result.json -Raw | ConvertFrom-Json } else { $null }
+            foreach ($key in 'passed','gui_settings_hot_a_b_a','public_registered','public_self_hosted_restart_restored','real_gui_ipc','gui_exit_preserved_host','legacy_wait_cancel_restart','legacy_reuse_preserved_id','legacy_bound_a_b_a','legacy_explicit_new_kept_old_id','legacy_rejected_reuse_explicit_new','service_removed') {
+              $safe[$key] = $raw.$key -eq $true
+            }
+            Remove-Item Env:CROSSDESK_514_PUBLIC_IDENTITY -ErrorAction SilentlyContinue
+            $safe | ConvertTo-Json | Set-Content service-extra-fixed-results.json
+          }
+      - name: Upload fixed boolean results only
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: issue-514-dev-service-extra-results
+          path: service-extra-fixed-results.json
+          if-no-files-found: ignore
+          retention-days: 7
