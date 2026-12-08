@@ -215,6 +215,55 @@ void RemoveGuiOwner() {
 }
 }  // namespace
 
+nlohmann::json SharedHostIdentity::MigrationSnapshot() {
+  Require(IsAdministratorProcess() || IsLocalSystemProcess(), "Administrator required");
+  const auto root = UnattendedDataPath();
+  Require(!root.empty(), "Machine profile path unavailable");
+  if (!std::filesystem::exists(root / kSnapshot)) return Json{};
+  auto data = Snapshot();
+  const auto cache = ValidateCache(Unhex(data.at("cache_v3").get<std::string>()), data.value("lan_bootstrap", false));
+  Require(!cache.pending_identity[0], "password_recovery_pending");
+  if (!data.contains("server_identities")) {
+    ServerIdentityStore store;
+    store.PreserveLegacy(cache.base.self_hosted_id);
+    data["server_identities"] = store.Data();
+  }
+  return data;
+}
+
+bool SharedHostIdentity::ChooseLegacyMigration(const Json& expected_snapshot,
+    const std::string& endpoint, const std::string& device, bool reuse) {
+  Require(IsAdministratorProcess() || IsLocalSystemProcess(), "Administrator required");
+  // A service can otherwise restart an old host after we release its lease.
+  SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+  Require(manager != nullptr, "Cannot query service");
+  SC_HANDLE service = OpenServiceW(manager, L"CrossDeskService", SERVICE_QUERY_STATUS);
+  const DWORD open_error = GetLastError();
+  CloseServiceHandle(manager);
+  if (service) {
+    SERVICE_STATUS_PROCESS status{};
+    DWORD size = 0;
+    const bool stopped = QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO,
+        reinterpret_cast<BYTE*>(&status), sizeof(status), &size) && status.dwCurrentState == SERVICE_STOPPED;
+    CloseServiceHandle(service);
+    Require(stopped, "Stop the service before choosing a migration");
+  } else Require(open_error == ERROR_SERVICE_DOES_NOT_EXIST, "Cannot query service");
+  Handle gui{Lock(L"gui-claim.lock")};
+  Require(gui.value != INVALID_HANDLE_VALUE && !GuiPresent(), "Close the GUI before choosing a migration");
+  Handle host{Lock(L"identity-owner.lock")};
+  Require(host.value != INVALID_HANDLE_VALUE, "Machine identity is in use");
+  auto data = MigrationSnapshot();
+  Require(data == expected_snapshot, "Machine profile changed; inspect it again");
+  ServerIdentityStore store(data.value("server_identities", ServerIdentityStore{}.Data()));
+  Require(!device.empty() && device == store.LegacyIdentity().substr(0, 9), "Legacy ID changed");
+  store.ChooseLegacy(endpoint, reuse);
+  data["server_identities"] = store.Data();
+  const auto contents = data.dump();
+  Require(contents.size() <= 256 * 1024, "Shared identity is too large");
+  WriteMachine(kSnapshot, contents);
+  return true;
+}
+
 SharedHostIdentity::SharedHostIdentity(std::filesystem::path cache,
     std::filesystem::path trusted, HANDLE lease, bool gui)
     : cache_(std::move(cache)), trusted_(std::move(trusted)), lease_(lease), gui_(gui) {}

@@ -105,3 +105,31 @@ Reopen the client afterwards. Self-signed certificates still support encryption;
 - **Environment changes ignored:** run `sudo docker compose up -d` from the configuration directory. Restarting existing containers alone does not apply changed environment variables.
 
 See the [server maintenance documentation](https://github.com/kunkundi/crossdesk-server) for logs, backups, and migration.
+
+## Offline migration and unattended upgrades
+
+The maintenance entry runs before GUI, display and signaling initialization, without starting services or elevating automatically:
+
+```text
+CrossDesk.exe --identity-migration status --scope user
+CrossDesk.exe --identity-migration reuse --scope user --server server.example:443 --device 123456789 --check
+CrossDesk.exe --identity-migration reuse --scope user --server server.example:443 --device 123456789
+```
+
+On Linux/macOS use the actual `crossdesk` executable path. Status returns the endpoint, old ID and state without passwords. Replace the example endpoint/ID with the local output. `--check` validates without writing. Before saving, stop the old instance and supervisor and use the original runtime user. Reuse records consent to authenticate; explicit `new` permits registration and may change the ID/password used by controllers. Existing endpoint mappings, public identity, history and saved passwords are retained.
+
+For the Windows shared host, use an administrator terminal and `--scope machine` after stopping CrossDeskService and closing the GUI. This updates the authoritative machine snapshot; user scope is not a substitute. Elevating as a different administrator changes the user profile being checked. Other users' profiles require separate preparation; do not edit multiple cache copies manually.
+
+Exit codes: 0 means no confirmation needed or a choice validated/saved (see `written`); 3 means confirmation required; 2 invalid arguments/platform scope; 4 an active instance/service blocks writing; 5 administrator required; 6 SYSTEM cannot substitute for the original user in user scope; 1 data/target/IO/permission failure. User scope does not borrow administrator rights to access user-controlled paths. Finish pending password recovery with the old version rather than deleting caches. `authentication_attempted=false` means no authentication was attempted by maintenance, not server rejection.
+
+Before replacing files, the Windows installer uses its bundled new program to check the machine identity and the installing account's user cache. Installation details show the redacted endpoint/old-ID/state summary. An unconfirmed profile blocks installation unless explicitly authorized, for example:
+
+```powershell
+& "<actual installer path>" /S "/IDENTITY_REUSE=server.example:443" "/IDENTITY_DEVICE=123456789"
+```
+
+Use `/IDENTITY_NEW=...` instead of reuse only to explicitly permit registration; the two options are mutually exclusive. Every pending checked profile must match the supplied endpoint/ID. Choices are saved before service restart. SYSTEM deployments check only the machine identity and do not claim to check or modify other users' caches. Different-account elevation and multi-user profiles need separate preparation; a successful check does not mean every user's profile was migrated.
+
+An old updater may already have stopped the application before running this installer. Rejection preserves old binaries/identity but can still cause an update interruption. Installation failure recovery and authenticated return to service require deployment-specific validation; process startup or SCM Running does not prove signaling authentication. Postpone upgrades on CrossDesk-only devices without a verified local deployment/recovery job. A retained credential cannot restore a device record deleted from the server.
+
+Keep application, service and session-helper binaries at the same version. Older writers do not understand the server identity table and can discard its machine-snapshot metadata. Before rollback, stop all writers and retain a protected backup of the entire profile; do not merge individual credential files or assume an older version can restore scoped identities.

@@ -32,6 +32,7 @@
 #endif
 
 #include "config_center.h"
+#include "app/identity_migration.h"
 #include "path_manager.h"
 #include "platform/autostart_backend.h"
 #include "platform/instance_activation.h"
@@ -357,7 +358,10 @@ static int RunApplication(int argc, char* argv[], bool login_launch) {
   return result;
 }
 
+
 int main(int argc, char* argv[]) {
+  if (argc > 1 && std::strcmp(argv[1], "--identity-migration") == 0)
+    return crossdesk::HandleIdentityMigration(argc, argv);
 #ifdef _WIN32
   if (argc > 1 && std::strcmp(argv[1], "--windows-privacy-display-guard") == 0) {
     crossdesk::PathManager paths("CrossDesk");
