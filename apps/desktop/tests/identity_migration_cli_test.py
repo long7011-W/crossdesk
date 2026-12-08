@@ -14,7 +14,7 @@ exe, fixture, root = map(Path, sys.argv[1:])
 assert not root.exists()
 root.mkdir()
 program = root / exe.name
-shutil.copyfile(exe, program)
+shutil.copy(exe, program)
 data = root / 'data'
 
 
