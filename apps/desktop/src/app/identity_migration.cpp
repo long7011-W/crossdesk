@@ -132,4 +132,3 @@ int HandleIdentityMigration(int argc, char* argv[]) {
   }
 }
 }  // namespace crossdesk
-
