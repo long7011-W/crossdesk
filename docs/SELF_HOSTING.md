@@ -120,7 +120,15 @@ CrossDesk.exe --identity-migration reuse --scope user --server server.example:44
 
 Linux/macOS 使用实际 `crossdesk` 可执行文件路径。`status` 输出端点、旧 ID 和状态，不输出密码。请把例子中的端点和 ID 替换成状态输出的值；`--check` 只验证选择，不写文件。写入前须停止旧实例和自动重启监督器，运行用户必须与原配置所属用户一致。`reuse` 仅记录认证授权；需要注册新 ID 时显式使用 `new`，它可能改变其他设备连接所需的 ID/密码。已有端点映射不会被旧身份覆盖，历史、公共身份和已保存密码不作为迁移手段清空。
 
-Windows 共享主机需要在管理员终端使用 `--scope machine`，并先停止 CrossDeskService 和关闭 GUI。此范围修改机器级权威快照；`user` 不会代替它。提权到另一个管理员账号后，`user` 指向该管理员的缓存，不能自动处理原账号或其他用户的配置。不要手工修改多个缓存副本。
+Windows 升级前可先解压新便携包，用其中的程序预检当前账号的旧安装版缓存：
+
+```powershell
+& "<新便携版 CrossDesk.exe 路径>" --identity-migration status --scope installed-user
+```
+
+`user` 跟随所运行程序的配置（便携版为自己的 `data`）；`installed-user` 明确选择当前账号的安装版缓存，也可用于 `reuse`/`new` 和 `--check`，不读取便携数据、不处理其他账号。旧版程序不认识这些新参数，必须使用新包中的程序。
+
+Windows 共享主机需要在管理员终端使用 `--scope machine`，并先停止 CrossDeskService 和关闭 GUI。此范围修改机器级权威快照；两个用户范围都不会代替它。提权到另一个管理员账号后，用户范围指向该管理员的缓存，不能自动处理原账号或其他用户的配置。不要手工修改多个缓存副本。
 
 退出码：`0` 无需确认/选择已验证或保存（查看输出的 `written` 字段）；`3` 等待明确确认；`2` 参数/平台范围错误；`4` 运行中的实例或服务阻止修改；`5` 需要管理员权限；`6` SYSTEM 无法代替原运行用户处理 `user` 范围；`1` 数据、目标失配或 IO/权限错误。用户范围操作不借用管理员权限访问用户控制的路径。密码恢复尚未完成时先用原版本完成恢复，不能通过删除缓存跳过。`authentication_attempted=false` 表示维护命令没有联网认证，并非服务端认证失败。
 

@@ -45,6 +45,9 @@ int main(int argc, char** argv) try {
   const char* good[] = {"crossdesk", "--identity-migration", "reuse", "--scope", "user", "--server", "a.example:443", "--device", "123456789", "--check"};
   auto choice = migration::Parse(10, good);
   assert(choice.check && !choice.machine);
+  const char* installed[] = {"crossdesk", "--identity-migration", "status", "--scope", "installed-user"};
+  const auto installed_choice = migration::Parse(5, installed);
+  assert(installed_choice.installed_user && !installed_choice.machine);
   profile.Choose(choice);
   assert(!profile.Pending() && profile.identities.Get(profile.endpoint).empty());
   assert(profile.identities.LoginIdentity(profile.endpoint) == legacy);

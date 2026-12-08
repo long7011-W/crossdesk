@@ -1,6 +1,7 @@
 #include "app/identity_migration.h"
 #include "common/identity_migration.h"
 #include "path_manager.h"
+#include "platform/path_backend.h"
 #include "platform/single_instance.h"
 #include <iostream>
 #ifdef _WIN32
@@ -94,9 +95,12 @@ int HandleIdentityMigration(int argc, char* argv[]) {
 #ifdef _WIN32
     if (IsLocalSystemProcess()) return error("user_scope_requires_original_user", 6);
     UserProfileToken user_access;
+#else
+    if (request.installed_user) return error("installed_user_scope_requires_windows", 2);
 #endif
     PathManager paths("CrossDesk");
-    const auto directory = paths.GetCachePath();
+    const auto directory = request.installed_user
+        ? platform::GetCachePath("CrossDesk") : paths.GetCachePath();
     if (!directory.is_absolute()) return error("profile_directory_unavailable", 1);
     auto profile = identity_migration::ReadUser(directory);
     if (request.action != "status") {
@@ -113,7 +117,7 @@ int HandleIdentityMigration(int argc, char* argv[]) {
     std::cout << summary.dump() << '\n';
     return profile.Pending() ? 3 : 0;
   } catch (const std::invalid_argument&) {
-    return error("usage: --identity-migration status|reuse|new --scope user|machine [--server ENDPOINT --device OLD_ID] [--check]", 2);
+    return error("usage: --identity-migration status|reuse|new --scope user|installed-user|machine [--server ENDPOINT --device OLD_ID] [--check]", 2);
   } catch (const std::exception& failure) {
     // Parsing failures may contain credentials in what(); never print them.
     const std::string message = failure.what();
