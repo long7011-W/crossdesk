@@ -9,6 +9,31 @@ $parser=New-Object System.Web.Script.Serialization.JavaScriptSerializer
 $parser.MaxJsonLength=16777216
 $catalog=$parser.DeserializeObject((Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'localization/catalog.json') -Raw -Encoding UTF8))
 $processCondition=New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ProcessIdProperty,$ClientPid)
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class OwnedSettingsWheel514 {
+  [StructLayout(LayoutKind.Sequential)] public struct Point { public int X; public int Y; }
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+  public static void Down(int pid, IntPtr window, int x, int y) {
+    uint owner;
+    GetWindowThreadProcessId(window, out owner);
+    if (owner != pid) throw new InvalidOperationException("Unexpected test window owner");
+    SetForegroundWindow(window);
+    GetWindowThreadProcessId(GetForegroundWindow(), out owner);
+    if (owner != pid) throw new InvalidOperationException("Owned test window is not foreground");
+    GetWindowThreadProcessId(WindowFromPoint(new Point { X = x, Y = y }), out owner);
+    if (owner != pid || !SetCursorPos(x, y)) throw new InvalidOperationException("Wheel target is outside owned test window");
+    // The only injected input is one wheel notch inside the observed settings.
+    mouse_event(0x0800, 0, 0, unchecked((uint)-120), UIntPtr.Zero);
+  }
+}
+'@
 function Elements514 {
   foreach($window in [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children,$processCondition)){
     foreach($element in $window.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)){$element}
@@ -31,16 +56,30 @@ function Button514([string]$Key){
       }
     }
     if($Key -eq 'slint:118'){
+      $scrolled=$false
       foreach($element in (Elements514)){
         $scroll=$null
         if($element.TryGetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern,[ref]$scroll) -and $scroll.Current.VerticallyScrollable){
           $scroll.Scroll([Windows.Automation.ScrollAmount]::NoAmount,[Windows.Automation.ScrollAmount]::LargeIncrement)
+          $scrolled=$true
           break
         }
         if($element.Current.ControlType -eq [Windows.Automation.ControlType]::ScrollBar){
           $range=$null
           if($element.TryGetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern,[ref]$range) -and !$range.Current.IsReadOnly){
             $range.SetValue([Math]::Min($range.Current.Maximum,$range.Current.Value+[Math]::Max($range.Current.LargeChange,1)))
+            $scrolled=$true
+            break
+          }
+        }
+      }
+      if(!$scrolled){
+        foreach($element in (Elements514)){
+          if($element.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and $element.Current.Name -in (Labels514 'slint:34') -and !$element.Current.IsOffscreen){
+            # Slint exposes visible controls but no ScrollPattern in this view.
+            # Derive the viewport from the observed Save button, never OS UI.
+            $bounds=$element.Current.BoundingRectangle
+            [OwnedSettingsWheel514]::Down($ClientPid,$client.MainWindowHandle,[int]($bounds.Left-100),[int]($bounds.Top-120))
             break
           }
         }
