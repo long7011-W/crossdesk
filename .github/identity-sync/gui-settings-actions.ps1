@@ -30,8 +30,33 @@ function Button514([string]$Key){
         return
       }
     }
+    if($Key -eq 'slint:118'){
+      foreach($element in (Elements514)){
+        $scroll=$null
+        if($element.TryGetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern,[ref]$scroll) -and $scroll.Current.VerticallyScrollable){
+          $scroll.Scroll([Windows.Automation.ScrollAmount]::NoAmount,[Windows.Automation.ScrollAmount]::LargeIncrement)
+          break
+        }
+        if($element.Current.ControlType -eq [Windows.Automation.ControlType]::ScrollBar){
+          $range=$null
+          if($element.TryGetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern,[ref]$range) -and !$range.Current.IsReadOnly){
+            $range.SetValue([Math]::Min($range.Current.Maximum,$range.Current.Value+[Math]::Max($range.Current.LargeChange,1)))
+            break
+          }
+        }
+      }
+    }
     Start-Sleep -Milliseconds 500
   }
+  # Fixed non-sensitive capabilities help distinguish viewport automation limits.
+  $scrollCount=0;$rangeCount=0;$knownButtons=@()
+  foreach($element in (Elements514)){
+    $pattern=$null
+    if($element.TryGetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern,[ref]$pattern)){$scrollCount++}
+    if($element.Current.ControlType -eq [Windows.Automation.ControlType]::ScrollBar){$rangeCount++}
+    foreach($known in @('slint:113','slint:118','slint:34','settings','ok')){if($element.Current.Name -in (Labels514 $known)){$knownButtons+=$known}}
+  }
+  Write-Output ('Owned UI capability counts: scroll='+$scrollCount+'; scrollbar='+$rangeCount+'; known='+($knownButtons -join ','))
   throw "Expected test control unavailable: $Key"
 }
 if($Action -eq 'CheckId'){

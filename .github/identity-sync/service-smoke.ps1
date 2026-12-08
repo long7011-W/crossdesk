@@ -125,6 +125,8 @@ try {
   if((Test-Path $install) -or (Test-Path $guiCache)){throw 'Preserve preexisting installation or GUI profile'}
   $info=Get-Content (Join-Path $ClientDirectory 'build-info.json') -Raw|ConvertFrom-Json
   if($info.portable -or $info.variant -ne 'service' -or $info.source_commit -ne $ExpectedClientCommit){throw 'Unexpected nonportable client build'}
+  if($env:CROSSDESK_514_PUBLIC_IDENTITY -notmatch '^\d{9}@[A-Za-z0-9]{6}$'){throw 'Authorized public test identity required'}
+  $report.public_registered=$true
   New-Item -ItemType Directory -Path $install | Out-Null
   Copy-Item (Join-Path $ClientDirectory '*') -Destination $install -Recurse
   & $tool prepare
@@ -164,6 +166,15 @@ try {
   }
   if($ids[0] -eq $ids[1] -or $ids[0] -ne $ids[2]){throw 'A/B/A identity restoration failed'}
   $report.identities=$ids; $report.real_gui_ipc=$true; $report.gui_exit_preserved_host=$true
+  $publicId514=$env:CROSSDESK_514_PUBLIC_IDENTITY.Substring(0,9)
+  foreach($choice in @(@{port='0';id=$publicId514},@{port='19406';id=$ids[0]},@{port='0';id=$publicId514},@{port='19406';id=$ids[0]})){
+    RunSystem406 switch $choice.port
+    StartService406
+    WaitExpected514 $choice.id
+    VerifyGui406 $choice.port $choice.id
+    StopService406
+  }
+  $report.public_self_hosted_restart_restored=$true
   # Now switch through actual settings callbacks with the same running service.
   StartService406
   WaitExpected514 $ids[0]
@@ -183,16 +194,6 @@ try {
   $report.configuration_method='Actual GUI settings edit/save for hot A/B/A; offline snapshot only for restart/public/legacy fixture preparation'
   CloseMigrationGui406
   StopService406
-  $publicId514=$env:CROSSDESK_514_PUBLIC_IDENTITY.Substring(0,9)
-  foreach($choice in @(@{port='0';id=$publicId514},@{port='19406';id=$ids[0]},@{port='0';id=$publicId514},@{port='19406';id=$ids[0]})){
-    RunSystem406 switch $choice.port
-    StartService406
-    WaitExpected514 $choice.id
-    VerifyGui406 $choice.port $choice.id
-    StopService406
-  }
-  $report.public_self_hosted_restart_restored=$true
-  $report.public_registered=$true
   RunSystem406 legacy
   StartService406
   StartMigrationGui406
