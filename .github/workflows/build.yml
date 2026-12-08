@@ -84,6 +84,12 @@ jobs:
           path: migration-results.json
           if-no-files-found: ignore
           retention-days: 7
+      - name: Preserve dependency build cache after test failures
+        if: always() && !cancelled()
+        uses: actions/cache/save@v5
+        with:
+          path: D:\xmake_global\.xmake\packages
+          key: Windows-514-dev-dependencies-${{ github.run_id }}
       - name: Upload exact candidate packages
         if: always()
         uses: actions/upload-artifact@v6
