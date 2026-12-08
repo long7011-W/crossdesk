@@ -1,7 +1,7 @@
 ﻿param([Parameter(Mandatory)][string]$Candidate,[Parameter(Mandatory)][string]$NativeFixture)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:CROSSDESK_514_TEST -ne 'disposable-hosted-v1' -or $env:GITHUB_RUN_ID -notmatch '^\d+$') { throw 'Disposable hosted runner only' }
-$result = [ordered]@{candidate_built=$true;readonly_status=$false;admin_user_access=$false;system_scope=$false;installer_refused_before_replace=$false;installer_explicit_reuse=$false;machine_preserved=$false;user_preserved=$false;passed=$false}
+$result = [ordered]@{candidate_built=$true;readonly_status=$false;admin_user_access=$false;portable_installed_scope=$false;system_scope=$false;installer_refused_before_replace=$false;installer_explicit_reuse=$false;machine_preserved=$false;user_preserved=$false;passed=$false}
 $candidatePath = (Resolve-Path $Candidate).Path
 $tool = (Resolve-Path '.github/identity514/bin/machine_fixture.exe').Path
 $install = Join-Path $env:ProgramFiles ('CrossDesk514-' + $env:GITHUB_RUN_ID)
@@ -36,6 +36,12 @@ try {
   Check514 ($status.server -eq 'a.example:443' -and $status.legacy_device -eq '123456789')
   $null = Cli514 $exe @('--identity-migration','status','--scope','user') 3
   $result.admin_user_access = $true
+  $portable = (Resolve-Path 'build/windows/x64/release/crossdesk.exe').Path
+  $portableData = Join-Path (Split-Path $portable) 'data'
+  Check514 (!(Test-Path $portableData))
+  $null = Cli514 $portable @('--identity-migration','status','--scope','user')
+  $preview = Cli514 $portable @('--identity-migration','status','--scope','installed-user') 3
+  Check514 ($preview.server -eq $status.server -and $preview.legacy_device -eq $status.legacy_device -and !(Test-Path $portableData))
   $null = Cli514 $exe @('--identity-migration','reuse','--scope','machine','--server','a.example:443','--device','123456789','--check')
   Check514 ((Get-FileHash $machine).Hash -eq $beforeMachine)
   foreach($name in $beforeUser.Keys){Check514 ((Get-FileHash (Join-Path $userCache $name)).Hash -eq $beforeUser[$name])}
@@ -73,6 +79,10 @@ try {
   $table = Get-Content (Join-Path $userCache 'server_identities.json') -Raw|ConvertFrom-Json
   Check514 ($table.legacy_choices.'a.example:443' -eq 'reuse')
   $result.user_preserved = $true
+  $machineAfter = (Get-FileHash $machine).Hash
+  $written = Cli514 $portable @('--identity-migration','reuse','--scope','installed-user','--server','a.example:443','--device','123456789')
+  Check514 ($written.written -and !$written.authentication_attempted -and !(Test-Path $portableData) -and (Get-FileHash $machine).Hash -eq $machineAfter)
+  $result.portable_installed_scope = $true
   $result.passed = $true
 } finally {
   $result | ConvertTo-Json | Set-Content migration-results.json
