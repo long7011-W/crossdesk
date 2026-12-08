@@ -48,6 +48,7 @@ UninstPage custom un.DataPage un.LeaveDataPage
 
 ; Include LogicLib for process handling
 !include "LogicLib.nsh"
+!include "WinVer.nsh"
 !include "x64.nsh"
 !include "FileFunc.nsh"
 Var UpdateMode
@@ -62,6 +63,11 @@ Var MigrateUserIdentity
 Var MigrateMachineIdentity
 
 Function .onInit
+    ${IfNot} ${AtLeastWin10}
+        MessageBox MB_ICONSTOP|MB_OK "CrossDesk 需要 Windows 10 或更高版本。" /SD IDOK
+        SetErrorLevel 1
+        Abort
+    ${EndIf}
     !if "${TARGET_ARCH}" == "x64"
         ${IfNot} ${RunningX64}
             MessageBox MB_ICONSTOP|MB_OK "For 32-bit Windows, use the CrossDesk x86 installer." /SD IDOK

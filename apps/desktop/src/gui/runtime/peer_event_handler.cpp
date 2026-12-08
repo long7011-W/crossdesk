@@ -478,6 +478,7 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
         }
         props->net_traffic_stats_.Reset();
         props->received_video_stats_.Reset();
+        props->received_display_ = -1;
         {
           std::lock_guard lock(props->gallery_frame_mutex_);
           props->gallery_video_latency_->Reset();
@@ -798,7 +799,7 @@ void GuiRuntime::AnnounceHostCapabilities(const std::string& id) {
   if (DeferDisplayPublication()) return;
 #endif
   auto message = BuildHostInformation();
-#if defined(_WIN32) || defined(__linux__)
+#if defined(_WIN32) || (defined(__linux__) && !defined(__OHOS__))
   {
     std::lock_guard lock(controller_trust_mutex_);
     const auto it = controller_trust_.find(id);

@@ -742,6 +742,14 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         }
     }
 
+    func copyDiagnostics(lastFailure: Bool) {
+        let server = customServer ?? .official
+        let report = CrossDeskRTCBridge.diagnosticReport(server.host, port: server.signalPort, lastFailure: lastFailure)
+        guard !report.isEmpty else { return }
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        UIPasteboard.general.setItems([["public.utf8-plain-text": "CrossDesk \(version) (iOS)\n" + report]], options: [.localOnly: true])
+    }
+
     func setNetworkSettings(server: SignalServerConfiguration?, proxy: String) {
         let proxyChanged = proxy != signalingProxy
         guard server != customServer || proxyChanged else { return }
@@ -1166,19 +1174,26 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         cancelVideoRecovery()
         NSLog("CrossDesk resuming foreground video, requesting key frame")
         bridge.requestKeyFrame()
-        // The first request can race transport resumption. Retry briefly until
-        // a decoded frame arrives, and never carry retries into another session.
+        scheduleVideoRecovery()
+    }
+
+    private func scheduleVideoRecovery() {
+        guard videoRecoveryTask == nil, !videoWasBackgrounded else { return }
         videoRecoveryTask = Task { @MainActor [weak self] in
-            for delay in [500_000_000, 1_000_000_000, 2_000_000_000] as [UInt64] {
+            var delay: UInt64 = 1_000_000_000
+            while !Task.isCancelled {
                 do {
                     try await Task.sleep(nanoseconds: delay)
                 } catch {
                     return
                 }
-                guard !Task.isCancelled, let self,
-                      !self.videoWasBackgrounded,
-                      self.isConnected, self.sessionVisible else { return }
+                guard !Task.isCancelled, let self else { return }
+                guard self.isConnected, self.sessionVisible, !self.videoWasBackgrounded else {
+                    self.videoRecoveryTask = nil
+                    return
+                }
                 self.bridge.requestKeyFrame()
+                delay = min(delay * 2, 8_000_000_000)
             }
         }
     }
@@ -1324,6 +1339,8 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         setVideoFrame(nil)
         resetRemoteCursorState()
         bridge.switch(toDisplay: index)
+        cancelVideoRecovery()
+        scheduleVideoRecovery()
     }
 
     var canChangeVideoSettings: Bool {
@@ -1455,13 +1472,14 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
 
     private func updateAudioPlayback(playing: Bool? = nil) {
         let playing = playing ?? !pictureInPicture.isPaused
-        audioPlayer.setEnabled(hasNetworkConsent && isConnected && audioEnabled && playing)
+        let listening = hasNetworkConsent && isConnected && audioEnabled && playing
+        audioPlayer.setEnabled(listening)
+        if hasNetworkConsent && isConnected { bridge.setAudioEnabled(listening) }
     }
 
     func toggleAudio() {
         audioEnabled.toggle()
         updateAudioPlayback()
-        bridge.setAudioEnabled(audioEnabled)
     }
 
     func sendClipboard() {
@@ -1657,12 +1675,12 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
             connectionStatus = NSLocalizedString("已连接", comment: "")
             startPrivacyMonitoring()
             sessionVisible = true
+            if !hasVideoFrame { scheduleVideoRecovery() }
             pictureInPicture.beginSession()
             if videoSettings.requestID == 0 { updateVideoSettings() }
             checkRemoteVersionIfNeeded()
             recordSuccessfulConnectionIfNeeded()
             updateAudioPlayback()
-            bridge.setAudioEnabled(audioEnabled)
             AppOrientation.setSessionAutoRotate(preferences.autoRotate)
         case 2: connectionStatus = NSLocalizedString("正在收集 ICE 候选", comment: "")
         case 3: finishConnection(withError: NSLocalizedString("网络连接已中断，请重新连接。", comment: ""))
@@ -1825,6 +1843,8 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
             updateVideoSettings()
         }
         remoteHostInfoReceived = true
+        // The initial audio request can precede host admission.
+        updateAudioPlayback()
         remoteAppVersion = appVersion
         remotePlatform = RemoteHostPlatform(rawValue: platform) ?? .unknown
         checkRemoteVersionIfNeeded()

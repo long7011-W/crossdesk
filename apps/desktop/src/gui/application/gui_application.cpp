@@ -71,6 +71,7 @@
 #if _WIN32
 #include <windows.h>
 
+#include "platform/path_backend.h"
 #include "platform/windows/gui/folder_dialog.h"
 #include "platform/windows/gui/slint_backend.h"
 #include "platform/windows/gui/session_end_observer.h"
@@ -128,6 +129,25 @@ namespace crossdesk {
 namespace {
 
 using namespace std::chrono_literals;
+
+void RequestDisplayKeyFrame(gui_detail::RemoteSession& session, int display) {
+  {
+    std::lock_guard lock(session.remote_version_mutex_);
+    if (session.wayland_share_ended_) return;
+  }
+  const auto& id = session.lan_session_ ? session.lan_session_->remote_id : session.remote_id_;
+  const auto stream = MakeDisplayStreamId(display);
+  MiniRtcRequestRemoteVideoKeyFrame(session.peer_, id.data(), id.size(), stream.c_str());
+}
+
+bool PrimaryFrameRefreshDue(gui_detail::RemoteSession& session, bool expected, bool presented,
+                            FirstFrameRetry::Clock::time_point now) {
+  if (!expected && session.primary_video_expected_) session.received_display_ = -1;
+  session.primary_video_expected_ = expected;
+  const int slot = session.selected_display_.load();
+  const bool waiting = expected && (!presented || session.received_display_ != slot);
+  return session.first_frame_retry_.Due(waiting, now);
+}
 
 bool IsPreciseScrollEvent([[maybe_unused]] const slint::Window& window) {
 #ifdef __APPLE__
@@ -1212,6 +1232,8 @@ struct GuiApplication::StreamView {
     slint::ComponentHandle<ui::DisplayWindow> window = ui::DisplayWindow::create();
     std::shared_ptr<gui_detail::DisplayWindowFrame> frame;
     gui_detail::DisplayWindowFrame::Presenter presenter;
+    FirstFrameRetry first_frame_retry;
+    FirstFrameRetry::Clock::time_point visible_since = FirstFrameRetry::Clock::now();
 #if defined(__APPLE__)
     bool titlebar_ready = false;
 #elif defined(__linux__) && !defined(__OHOS__)
@@ -1432,6 +1454,8 @@ struct GuiApplication::SlintUi {
     std::shared_ptr<RemoteSession> props;
     PreviewSubscription demand;
     bool needs_sync = false;
+    bool primary_visible = false;
+    bool primary_presented = false;
   };
   std::vector<PendingPreview> gallery_pending_previews;
   std::vector<gallery::PreviewBandwidthDemand> gallery_bandwidth_demands;
@@ -2788,6 +2812,11 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
       main->set_feedback_status(UiText(localization::Literal(
           "无法打开浏览器，请访问 GitHub 项目页面。", localization_language_index_)));
     }
+  });
+  main->on_copy_diagnostics([this](bool failure) {
+    const auto text = DiagnosticReport(failure);
+    if (text.empty()) return false;
+    return SDL_SetClipboardText(text.c_str());
   });
   main->on_export_diagnostic_logs([this] { ExportDiagnosticLogs(); });
   main->on_open_afdian_sponsor([this] {
@@ -5415,7 +5444,9 @@ bool GuiApplication::SwitchStreamDisplay(StreamView& view, int slot) {
     if (send(props->peer_, message.data(), message.size(), channel.c_str()) != 0) return false;
   }
   LOG_DEBUG("Requested display {} for {} on {}", slot + 1, props->remote_id_, channel);
+  props->received_display_ = -1;
   props->selected_display_ = slot;
+  props->first_frame_retry_ = {};
   view.resolution_choices = {};
   view.window->global<ui::RemoteCursor>().invoke_reset();
   if (controlled_remote_id_ == props->remote_id_) ui_->pointer_motion = {};
@@ -5474,7 +5505,11 @@ void GuiApplication::SyncDisplayWindows(StreamView& view) {
     auto& frame = *display.frame;
     const bool visible = !display.window->window().is_minimized();
     const bool was_visible = frame.visible.exchange(visible);
-    if (visible && !was_visible) display.presenter.Invalidate();
+    if (visible && !was_visible) {
+      display.presenter.Invalidate();
+      display.visible_since = now;
+      display.first_frame_retry = {};
+    }
     if (visible && (display.presenter.EnsureAttached() || !was_visible)) frame.MarkDirty();
     display.window->set_control_enabled(visible &&
         session.control_mouse_ && !session.view_only_ && display.window->get_status().empty() &&
@@ -5492,7 +5527,13 @@ void GuiApplication::SyncDisplayWindows(StreamView& view) {
     if (!visible) continue;
     requested.push_back(slot);
     std::unique_lock lock(frame.mutex, std::try_to_lock);
-    if (lock && now - frame.updated > std::chrono::seconds(4)) {
+    if (!lock) continue;
+    const auto updated = frame.updated;
+    lock.unlock();
+    const bool waiting = updated < display.visible_since || !display.window->get_has_frame();
+    if (display.first_frame_retry.Due(waiting, now))
+      RequestDisplayKeyFrame(session, slot);
+    if (now - updated > std::chrono::seconds(4)) {
       display.window->set_status(UiText(localization::receiving_screen[localization_language_index_]));
     }
   }
@@ -7951,6 +7992,16 @@ void GuiApplication::PollReceiveFolderDialog() {
 }
 #endif
 
+std::string GuiApplication::DiagnosticReport(bool failure) const {
+  const bool custom = config_center_->IsSelfHosted();
+  const auto host = custom ? config_center_->GetSignalServerHost() : config_center_->GetDefaultServerHost();
+  const int port = custom ? config_center_->GetSignalServerPort() : config_center_->GetDefaultSignalServerPort();
+  char report[2048]{};
+  if (MiniRtcReadDiagnosticReport(DiagnosticDirectory().c_str(), host.c_str(), port,
+                                  failure, report, sizeof(report)) != 0) return {};
+  return std::string("CrossDesk ") + CROSSDESK_VERSION + " (" + SDL_GetPlatform() + ")\n" + report;
+}
+
 void GuiApplication::ExportDiagnosticLogs() {
   if (!ui_ || exit_ || ui_->file_dialog_open || ui_->diagnostic_export.valid()) return;
   ui_->file_dialog_open = true;
@@ -7988,21 +8039,21 @@ void GuiApplication::ExportDiagnosticLogs() {
 #endif
       ui_->diagnostic_saved_path = path;
       get_logger()->flush();
-      std::optional<std::filesystem::path> host_logs;
+      feedback::DiagnosticLogDirectories directories{};
+      directories.application = exec_log_path_;
+      directories.transport = dll_log_path_;
 #ifdef _WIN32
+      directories.user_profile = platform::GetLogPath("CrossDesk");
       if (managed_host_frontend_) {
-        host_logs.emplace();
-        if (local_host_ && local_host_->Connected()) {
-          const auto directory = local_host_status_.values.value(
-              "diagnostic_log_directory", std::string{});
-          if (!directory.empty()) host_logs = PathFromUtf8(directory);
-        }
+        directories.host = PathFromUtf8(local_host_status_.diagnostic_log_directory);
+        directories.host_components = PathFromUtf8(local_host_status_.diagnostic_component_directory);
+        directories.using_last_host_directories = !local_host_ || !local_host_->Connected() ||
+            !local_host_status_.values.contains("diagnostic_log_directory");
       }
 #endif
       ui_->diagnostic_export = std::async(std::launch::async,
-          [logs = path_manager_->GetLogPath(), destination, host_logs] {
-            return feedback::ExportDiagnostics(logs, logs, destination, CROSSDESK_VERSION,
-                                               std::time(nullptr), host_logs);
+          [directories = std::move(directories), destination] {
+            return feedback::ExportDiagnostics(directories, destination, CROSSDESK_VERSION);
           });
     } catch (...) {
       for (const auto& window : {ui_->main, ui_->wall}) {
@@ -8038,8 +8089,6 @@ void GuiApplication::PollDiagnosticExport() {
       message = "没有找到可导出的日志。"; break;
     case feedback::ExportError::read_failed:
       message = "无法读取日志，请稍后重试。"; break;
-    case feedback::ExportError::too_large:
-      message = "日志文件过大，无法导出。"; break;
     case feedback::ExportError::write_failed: break;
   }
   const bool succeeded = result.error == feedback::ExportError::none;
@@ -9604,6 +9653,7 @@ void GuiApplication::SyncGallery() {
         ui_->gallery_selected_model->set_row_data(i, device);
     }
   auto& pending_previews = ui_->gallery_pending_previews;
+  std::vector<std::shared_ptr<RemoteSession>> legacy_refreshes;
   auto& bandwidth_demands = ui_->gallery_bandwidth_demands;
   pending_previews.clear();
   bandwidth_demands.clear();
@@ -9626,8 +9676,18 @@ void GuiApplication::SyncGallery() {
         std::lock_guard frame_lock(props->gallery_frame_mutex_);
         props->gallery_rgba_.reset();
       }
-      if (props->preview_subscription_supported_ &&
-          props->connection_status_ == MiniRtcConnectionStatus::MiniRtcConnectionConnected) {
+      const bool connected = props->connection_status_ == MiniRtcConnectionConnected;
+      const auto* view = FindStreamView(id);
+      const bool stream_visible = view && view->Visible() && props->stream_window_open_;
+      const bool preview_visible = preview_ids.count(gallery_id);
+      const bool primary_visible = stream_visible || preview_visible;
+      const auto cached = ui_->gallery_previews.find(gallery_id);
+      const bool primary_presented = (!stream_visible || view->window->get_has_frame()) &&
+          (!preview_visible || (cached != ui_->gallery_previews.end() && cached->second.session.lock() == props));
+      if (!connected || !props->preview_subscription_supported_) {
+        if (PrimaryFrameRefreshDue(*props, connected && primary_visible, primary_presented, now))
+          legacy_refreshes.push_back(props);
+      } else {
         if (wall_mode && !ui_->gallery_hidden_active_ids.count(gallery_id))
           props->wall_managed_ = true;
         // Keep session quality and audio; wall bandwidth, resolution and
@@ -9643,8 +9703,6 @@ void GuiApplication::SyncGallery() {
           wall.stream_settings.ApplyFrameRate(demand, props->preview_fps15_supported_);
         if (!props->high_frame_rate_supported_) demand.frame_rate = std::min(demand.frame_rate, 60);
         const bool needs_sync = props->preview_needs_sync_.exchange(false);
-        const auto* view = FindStreamView(id);
-        const bool stream_visible = view && view->Visible() && props->stream_window_open_;
         const bool stream_needs_video = view && props->stream_window_open_ &&
             (stream_visible || !view->subscribed_displays.empty() || !config_center_->IsPauseVideoWhenMinimized());
         if (props->preview_resolution_supported_) {
@@ -9677,12 +9735,14 @@ void GuiApplication::SyncGallery() {
           }
         }
         bandwidth_demands.push_back(bandwidth);
-        pending_previews.push_back({props, demand, needs_sync});
+        pending_previews.push_back({props, demand, needs_sync, primary_visible, primary_presented});
       }
     }
   }
   const auto& allocations = ui_->gallery_bandwidth_allocator.Allocate(
       bandwidth_demands, wall.stream_settings.bandwidth_mbps * 1'000'000);
+  for (const auto& props : legacy_refreshes)
+    RequestDisplayKeyFrame(*props, props->selected_display_.load());
   for (size_t i = 0; i < pending_previews.size(); ++i) {
     if (bandwidth_demands[i].desired_bps == 0) continue;
     auto& demand = pending_previews[i].demand;
@@ -9694,6 +9754,9 @@ void GuiApplication::SyncGallery() {
   for (auto& pending : pending_previews) {
     auto& props = pending.props;
     auto& demand = pending.demand;
+    if (PrimaryFrameRefreshDue(*props, demand.fps > 0 && pending.primary_visible,
+                               pending.primary_presented, now))
+      RequestDisplayKeyFrame(*props, props->selected_display_.load());
     std::lock_guard lock(props->video_settings_mutex_);
     const bool acknowledged = props->confirmed_frame_rate_.PreviewAcknowledged(props->preview_request_);
     if (pending.needs_sync || !demand.SameSettings(props->preview_requested_) ||
