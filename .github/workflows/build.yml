@@ -48,6 +48,7 @@ jobs:
           New-Item -ItemType Directory -Path installed-candidate | Out-Null
           Copy-Item build/windows/x64/release/* installed-candidate -Recurse
           Copy-Item apps/desktop/scripts/windows/crossdesk-win-x64-*.exe installed-candidate/installer.exe
+          @{variant='service';portable=$false;source_commit=$env:GITHUB_SHA} | ConvertTo-Json | Set-Content installed-candidate/build-info.json
       - name: Build maintenance tests and portable candidate
         run: |
           foreach ($target in 'server_identity_store_test','identity_migration_test','identity_migration_cli_fixture') {
@@ -84,6 +85,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Upload exact candidate packages
+        if: always()
         uses: actions/upload-artifact@v6
         with:
           name: issue-514-dev-candidates
@@ -91,4 +93,81 @@ jobs:
             installed-candidate/installer.exe
             apps/desktop/scripts/windows/crossdesk-win-x64-portable-*.zip
           if-no-files-found: error
+          retention-days: 7
+      - name: Upload service runtime for exact integration
+        uses: actions/upload-artifact@v6
+        with:
+          name: issue-514-dev-service-runtime
+          path: installed-candidate/
+          if-no-files-found: error
+          retention-days: 7
+  service:
+    needs: windows
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      XMAKE_GLOBALDIR: D:\xmake_global
+      CROSSDESK_SERVICE_E2E: isolated-406-v1
+      CROSSDESK_SOURCE_DIR: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: issue-514-dev-service-runtime
+          path: service-test-client
+      - uses: actions/cache@v5
+        with:
+          path: D:\xmake_global\.xmake\packages
+          key: Windows-514-service-${{ github.run_id }}
+          restore-keys: |
+            Windows-514-service-
+            Windows-xmake-deps-intel-
+      - uses: ./.github/actions/ensure-xmake
+        with:
+          minimum-version: '3.1.1'
+      - name: Build dev-adapted snapshot fixture
+        run: |
+          xmake f -P .github/identity-sync -p windows -a x64 -m release -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake b -P .github/identity-sync -vy service_process_fixture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/checkout@v5
+        with:
+          repository: kunkundi/crossdesk-server
+          ref: a310809ff7104bb7983bc988e85942ab8b111ddb
+          path: .github/test-server
+          persist-credentials: false
+      - name: Build unmodified official credential server fixture
+        run: |
+          xmake f -P .github/test-server -p windows -a x64 -m release --cxflags=-DNOMINMAX -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake b -P .github/test-server -vy credential_server_fixture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Real SYSTEM host GUI and independent server databases
+        run: |
+          $server = @(Get-ChildItem .github/test-server -Recurse -File -Filter credential_server_fixture.exe)
+          if ($server.Count -ne 1) { throw 'Expected freshly built official server fixture' }
+          try {
+            & .github/identity-sync/service-smoke.ps1 -ClientDirectory service-test-client -ServerFixture $server[0].FullName -ExpectedClientCommit $env:GITHUB_SHA
+          } finally {
+            $safe = [ordered]@{}
+            $raw = Get-Content service-process-result.json -Raw | ConvertFrom-Json
+            foreach ($key in 'passed','real_gui_ipc','gui_exit_preserved_host','legacy_wait_cancel_restart','legacy_reuse_preserved_id','legacy_bound_a_b_a','legacy_explicit_new_kept_old_id','legacy_rejected_reuse_explicit_new','service_removed') {
+              $safe[$key] = $raw.$key -eq $true
+            }
+            $safe | ConvertTo-Json | Set-Content service-fixed-results.json
+          }
+      - name: Upload fixed boolean service results only
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: issue-514-dev-service-results
+          path: service-fixed-results.json
+          if-no-files-found: ignore
           retention-days: 7

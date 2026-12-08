@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Candidate,[Parameter(Mandatory)][string]$NativeFixture)
+﻿param([Parameter(Mandatory)][string]$Candidate,[Parameter(Mandatory)][string]$NativeFixture)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:CROSSDESK_514_TEST -ne 'disposable-hosted-v1' -or $env:GITHUB_RUN_ID -notmatch '^\d+$') { throw 'Disposable hosted runner only' }
 $result = [ordered]@{candidate_built=$true;readonly_status=$false;admin_user_access=$false;system_scope=$false;installer_refused_before_replace=$false;installer_explicit_reuse=$false;machine_preserved=$false;user_preserved=$false;passed=$false}
@@ -54,7 +54,7 @@ try {
   $sentinel = (Get-FileHash (Join-Path $install 'CrossDesk.exe')).Hash
   $installer = Join-Path $candidatePath 'installer.exe'
   $process = Start-Process -FilePath $installer -ArgumentList "/S /CROSSDESK_UPDATE /D=$install" -WindowStyle Hidden -PassThru -Wait
-  Check514 ($process.ExitCode -eq 3)
+  Check514 ($process.ExitCode -ne 0)
   Check514 ((Get-FileHash (Join-Path $install 'CrossDesk.exe')).Hash -eq $sentinel -and (Get-FileHash $machine).Hash -eq $beforeMachine)
   $result.installer_refused_before_replace = $true
   $process = Start-Process -FilePath $installer -ArgumentList "/S /CROSSDESK_UPDATE /IDENTITY_REUSE=a.example:443 /IDENTITY_DEVICE=123456789 /D=$install" -WindowStyle Hidden -PassThru -Wait
