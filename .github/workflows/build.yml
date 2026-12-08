@@ -160,13 +160,15 @@ jobs:
           $server = @(Get-ChildItem $env:GITHUB_WORKSPACE -Recurse -File -Filter credential_server_fixture.exe)
           if ($server.Count -ne 1) { throw 'Expected freshly built official server fixture' }
           try {
+            . .github/identity-sync/register-public-test.ps1
             & .github/identity-sync/service-smoke.ps1 -ClientDirectory service-test-client -ServerFixture $server[0].FullName -ExpectedClientCommit $env:GITHUB_SHA
           } finally {
             $safe = [ordered]@{}
             $raw = Get-Content service-process-result.json -Raw | ConvertFrom-Json
-            foreach ($key in 'passed','real_gui_ipc','gui_exit_preserved_host','legacy_wait_cancel_restart','legacy_reuse_preserved_id','legacy_bound_a_b_a','legacy_explicit_new_kept_old_id','legacy_rejected_reuse_explicit_new','service_removed') {
+            foreach ($key in 'passed','gui_settings_hot_a_b_a','public_registered','public_self_hosted_restart_restored','real_gui_ipc','gui_exit_preserved_host','legacy_wait_cancel_restart','legacy_reuse_preserved_id','legacy_bound_a_b_a','legacy_explicit_new_kept_old_id','legacy_rejected_reuse_explicit_new','service_removed') {
               $safe[$key] = $raw.$key -eq $true
             }
+            Remove-Item Env:CROSSDESK_514_PUBLIC_IDENTITY -ErrorAction SilentlyContinue
             $safe | ConvertTo-Json | Set-Content service-fixed-results.json
           }
       - name: Upload fixed boolean service results only

@@ -18,8 +18,8 @@ void Check(bool ok, const std::string& text) { if (!ok) throw std::runtime_error
 std::string Env(const char* key) { const auto value = std::getenv(key); return value ? value : ""; }
 std::string Read(const fs::path& path) { std::ifstream input(path, std::ios::binary); Check(bool(input), "Cannot read fixture data"); return {std::istreambuf_iterator<char>(input), {}}; }
 std::string Config(int port) {
-  Check(port == 19406 || port == 19407, "Unexpected test port");
-  return "[Settings]\nshared_identity_config_version=1\nenable_self_hosted=true\nsignal_server_host=127.0.0.1\nsignal_server_port=" + std::to_string(port) + "\nenable_privacy_screen=false\nsave_remote_previews=false\nenable_ip_direct=false\nip_direct_only=false\n";
+  Check(port == 0 || port == 19406 || port == 19407, "Unexpected test port");
+  return "[Settings]\nshared_identity_config_version=1\nenable_self_hosted=" + std::string(port ? "true" : "false") + "\nsignal_server_host=127.0.0.1\nsignal_server_port=" + std::to_string(port ? port : 19406) + "\nenable_privacy_screen=false\nsave_remote_previews=false\nenable_ip_direct=false\nip_direct_only=false\n";
 }
 int main(int argc, char** argv) try {
   Check(Env("GITHUB_ACTIONS") == "true" && Env("RUNNER_ENVIRONMENT") == "github-hosted" &&
@@ -46,7 +46,9 @@ int main(int argc, char** argv) try {
     crossdesk::credential_cache::CacheV3 data{};
     data.magic = crossdesk::credential_cache::kMagic;
     data.version = crossdesk::credential_cache::kVersion;
-    std::memcpy(data.base.client_id_with_password, "111222333@public", 17);
+    const auto public_identity = Env("CROSSDESK_514_PUBLIC_IDENTITY");
+    Check(crossdesk::ServerIdentityStore::ValidIdentity(public_identity), "Expected authorized disposable public identity");
+    std::memcpy(data.base.client_id_with_password, public_identity.data(), public_identity.size());
     data.checksum = crossdesk::credential_cache::Checksum(&data, offsetof(decltype(data), checksum));
     crossdesk::private_file::Write(cache / "secure_cache_v3.enc", {reinterpret_cast<const char*>(&data), sizeof(data)});
     crossdesk::private_file::Write(cache / crossdesk::ServerIdentityStore::kFile, crossdesk::ServerIdentityStore{}.Data().dump());
@@ -101,7 +103,16 @@ int main(int argc, char** argv) try {
       const fs::path cache = fs::path(folder) / L"CrossDesk/cache";
       CoTaskMemFree(folder);
       crossdesk::ServerIdentityStore identities(Json::parse(crossdesk::private_file::Read(cache / crossdesk::ServerIdentityStore::kFile)));
-      const auto identity = identities.Get("127.0.0.1:" + std::string(argv[2]));
+      std::string identity;
+      if (std::string(argv[2]) == "0") {
+        const auto bytes = crossdesk::private_file::ReadLegacy(cache / "secure_cache_v3.enc");
+        crossdesk::credential_cache::CacheV3 data{};
+        Check(bytes.size() == sizeof(data), "Invalid public GUI cache length");
+        std::memcpy(&data, bytes.data(), sizeof(data));
+        Check(crossdesk::credential_cache::Valid(data), "Invalid public GUI cache");
+        identity = data.base.client_id_with_password;
+        Check(identity == Env("CROSSDESK_514_PUBLIC_IDENTITY"), "Public credential changed unexpectedly");
+      } else identity = identities.Get("127.0.0.1:" + std::string(argv[2]));
       Check(identity.substr(0, 9) == argv[3], "Real GUI cache differs from service identity");
     } else if (phase == "diagnose") {
       Check(crossdesk::IsLocalSystemProcess(), "SYSTEM diagnostic phase required");
