@@ -22,6 +22,8 @@ int main(int argc, char** argv) try {
   // No profile initialization, directory creation or network is needed for status.
   assert(!migration::ReadUser(root).Pending() && !std::filesystem::exists(root));
   private_file::EnsureDirectory(root);
+  private_file::Write(root / "not-a-directory", "synthetic");
+  Rejected([&] { migration::ReadUser(root / "not-a-directory"); });
   const std::string configuration = "[Settings]\nenable_self_hosted=true\nsignal_server_host=https://A.EXAMPLE.:443/\nsignal_server_port=9099\n";
   const auto config = root / "config.ini";
   private_file::Write(config, configuration);

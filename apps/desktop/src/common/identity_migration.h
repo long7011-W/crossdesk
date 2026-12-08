@@ -116,6 +116,9 @@ inline bool ExistsEntry(const std::filesystem::path& path) {
 }
 
 inline Profile ReadUser(const std::filesystem::path& directory) {
+  if (ExistsEntry(directory) &&
+      !std::filesystem::is_directory(std::filesystem::symlink_status(directory)))
+    throw std::runtime_error("unreadable_profile");
   ServerIdentityStore store;
   const auto table = directory / ServerIdentityStore::kFile;
   std::string legacy;
