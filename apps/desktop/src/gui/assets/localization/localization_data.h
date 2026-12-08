@@ -726,6 +726,22 @@ inline constexpr TranslationRow kTranslationRows[] = {
   {"服务器升级中", {"服务器升级中", "Server upgrade in progress", "Сервер обновляется", "伺服器升級中", "サーバーをアップグレード中", "서버 업그레이드 중", "Server wird aktualisiert", "Mise à niveau du serveur en cours", "Actualización del servidor en curso", "Atualização do servidor em andamento", "Sunucu güncelleniyor", "שדרוג השרת מתבצע כעת"}},
   {"复制诊断 ID", {"复制诊断 ID", "Copy diagnostic ID", "Скопировать диагностический ID", "複製診斷 ID", "診断 ID をコピー", "진단 ID 복사", "Diagnose-ID kopieren", "Copier l’identifiant de diagnostic", "Copiar ID de diagnóstico", "Copiar ID de diagnóstico", "Tanılama kimliğini kopyala", "העתקת מזהה אבחון"}},
   {"复制最近故障信息", {"复制最近故障信息", "Copy last error details", "Скопировать сведения о последней ошибке", "複製最近錯誤資訊", "直近のエラー情報をコピー", "최근 오류 정보 복사", "Letzte Fehlerdetails kopieren", "Copier les détails de la dernière erreur", "Copiar detalles del último error", "Copiar detalhes do último erro", "Son hata ayrıntılarını kopyala", "העתקת פרטי השגיאה האחרונה"}},
+  {"网络代理", {"网络代理", "Network proxy", "Сетевой прокси", "網路代理", "ネットワークプロキシ", "네트워크 프록시", "Netzwerkproxy", "Proxy réseau", "Proxy de red", "Proxy de rede", "Ağ proxy’si", "שרת תיווך"}},
+  {"不使用代理", {"不使用代理", "No proxy", "Без прокси", "不使用代理", "プロキシなし", "프록시 사용 안 함", "Kein Proxy", "Sans proxy", "Sin proxy", "Sem proxy", "Proxy yok", "ללא שרת תיווך"}},
+  {"使用系统固定代理", {"使用系统固定代理", "Use fixed system proxy", "Системный прокси", "使用系統固定代理", "システムの固定プロキシ", "시스템 고정 프록시", "Fester Systemproxy", "Proxy système fixe", "Proxy fijo del sistema", "Proxy fixo do sistema", "Sabit sistem proxy’si", "שרת תיווך קבוע של המערכת"}},
+  {"手动设置", {"手动设置", "Manual setup", "Вручную", "手動設定", "手動設定", "수동 설정", "Manuell", "Réglage manuel", "Configuración manual", "Configuração manual", "Elle ayarla", "הגדרה ידנית"}},
+  {"仅用于 ID（旧设置）", {"仅用于 ID（旧设置）", "ID only (legacy)", "Только ID (старый режим)", "僅用於 ID（舊設定）", "ID のみ（従来）", "ID만 사용(기존)", "Nur ID (bisher)", "ID uniquement (ancien)", "Solo ID (anterior)", "Apenas ID (legado)", "Yalnızca ID (eski)", "מזהה בלבד (ישן)"}},
+  {"代理用户名（可选）", {"代理用户名（可选）", "Proxy username (optional)", "Имя пользователя (необязательно)", "代理使用者名稱（選填）", "ユーザー名（任意）", "사용자 이름(선택)", "Proxy-Benutzername (optional)", "Utilisateur du proxy (facultatif)", "Usuario del proxy (opcional)", "Usuário do proxy (opcional)", "Proxy kullanıcı adı (isteğe bağlı)", "שם משתמש (לא חובה)"}},
+  {"代理密码", {"代理密码", "Proxy password", "Пароль прокси", "代理密碼", "プロキシパスワード", "프록시 암호", "Proxy-Passwort", "Mot de passe du proxy", "Contraseña del proxy", "Senha do proxy", "Proxy parolası", "סיסמת שרת התיווך"}},
+  {"代理地址", {"代理地址", "Proxy address", "Адрес прокси", "代理位址", "プロキシアドレス", "프록시 주소", "Proxy-Adresse", "Adresse du proxy", "Dirección del proxy", "Endereço do proxy", "Proxy adresi", "כתובת שרת התיווך"}},
+  {"请检查代理地址和账号设置。", {"请检查代理地址和账号设置。", "Check the proxy address and credentials.", "Проверьте адрес прокси и учётные данные.", "請檢查代理位址和帳號設定。", "プロキシアドレスと認証情報を確認してください。", "프록시 주소와 계정 정보를 확인하세요.", "Proxy-Adresse und Zugangsdaten prüfen.", "Vérifiez le proxy et les identifiants.", "Compruebe el proxy y las credenciales.", "Verifique o proxy e as credenciais.", "Proxy adresini ve hesabı kontrol edin.", "יש לבדוק את כתובת השרת ואת פרטי החשבון."}},
+  {"未找到可用的固定代理，请手动设置。", {"未找到可用的固定代理，请手动设置。", "No fixed system proxy found. Use manual setup.", "Системный прокси не найден. Задайте его вручную.", "找不到可用的固定代理，請手動設定。", "固定プロキシが見つかりません。手動で設定してください。", "고정 프록시를 찾을 수 없습니다. 수동으로 설정하세요.", "Kein fester Systemproxy gefunden. Bitte manuell einrichten.", "Aucun proxy fixe. Configurez-le manuellement.", "No hay proxy fijo. Configúrelo manualmente.", "Nenhum proxy fixo. Configure manualmente.", "Sabit proxy bulunamadı. Elle yapılandırın.", "לא נמצא שרת קבוע. יש להגדיר ידנית."}},
+  {"检测代理", {"检测代理", "Test proxy", "Проверить прокси", "測試代理", "プロキシをテスト", "프록시 테스트", "Proxy testen", "Tester le proxy", "Probar proxy", "Testar proxy", "Proxy’yi sına", "בדיקת שרת תיווך"}},
+  {"ID 服务可达。中继将在远控时验证。", {"ID 服务可达。中继将在远控时验证。", "ID service reachable. Relay is checked during remote control.", "Служба ID доступна. Ретрансляция проверяется при подключении.", "ID 服務可用。中繼將在遠控時驗證。", "ID サービスに接続できました。中継は操作時に確認します。", "ID 서비스에 연결했습니다. 릴레이는 원격 제어 시 확인합니다.", "ID-Dienst erreichbar. Relay wird bei Fernsteuerung geprüft.", "Service ID joignable. Le relais est vérifié lors du contrôle.", "Servicio ID accesible. El relé se comprueba al conectar.", "Serviço de ID acessível. O relay é verificado na conexão.", "ID hizmeti erişilebilir. Aktarma uzaktan kontrolde sınanır.", "שירות המזהים זמין. הממסר ייבדק בחיבור מרחוק."}},
+  {"无法通过代理连接 ID 服务", {"无法通过代理连接 ID 服务", "Cannot reach ID service through proxy", "Служба ID недоступна через прокси", "無法透過代理連接 ID 服務", "プロキシ経由で ID サービスに接続できません", "프록시를 통해 ID 서비스에 연결할 수 없습니다", "ID-Dienst über Proxy nicht erreichbar", "Service ID inaccessible via le proxy", "Servicio ID inaccesible mediante el proxy", "Serviço de ID inacessível via proxy", "ID hizmetine proxy üzerinden erişilemiyor", "אין גישה לשירות המזהים דרך השרת"}},
+  {"无法通过代理取得中继地址", {"无法通过代理取得中继地址", "Could not obtain a relay address through the proxy", "Не удалось получить адрес ретранслятора через прокси", "無法透過代理取得中繼位址", "プロキシ経由でリレーアドレスを取得できません", "프록시를 통해 릴레이 주소를 가져올 수 없습니다", "Über den Proxy konnte keine Relay-Adresse bezogen werden", "Impossible d’obtenir une adresse de relais via le proxy", "No se pudo obtener una dirección de retransmisión mediante el proxy", "Não foi possível obter um endereço de retransmissão pelo proxy", "Proxy üzerinden aktarma adresi alınamadı", "לא ניתן לקבל כתובת ממסר דרך שרת ה־Proxy"}},
+  {"正在等待后台宿主确认设置", {"正在等待后台宿主确认设置", "Waiting for the background host to confirm settings", "Ожидание подтверждения настроек фоновой службой", "正在等待背景服務確認設定", "バックグラウンドサービスによる設定の確認を待っています", "백그라운드 서비스의 설정 확인을 기다리는 중", "En attente de la confirmation des réglages par le service", "Warten auf die Bestätigung der Einstellungen durch den Hintergrunddienst", "Esperando que el servicio en segundo plano confirme los ajustes", "Aguardando confirmação das configurações pelo serviço", "Arka plan hizmetinin ayarları onaylaması bekleniyor", "בהמתנה לאישור ההגדרות משירות הרקע"}},
+  {"代理认证信息通过明文连接发送，请仅在可信网络中使用。", {"代理认证信息通过明文连接发送，请仅在可信网络中使用。", "Credentials are sent over an unencrypted connection to the proxy. Use a trusted network.", "Учётные данные передаются прокси без шифрования. Используйте доверенную сеть.", "代理認證資料會透過未加密連線傳送，請使用可信任的網路。", "認証情報はプロキシへ暗号化されずに送信されます。信頼できるネットワークで使用してください。", "프록시 인증 정보는 암호화되지 않은 연결로 전송됩니다. 신뢰할 수 있는 네트워크에서 사용하세요.", "Die Zugangsdaten werden unverschlüsselt an den Proxy übertragen. Verwenden Sie ein vertrauenswürdiges Netzwerk.", "Les identifiants sont transmis au proxy sans chiffrement. Utilisez un réseau de confiance.", "Las credenciales se envían al proxy sin cifrar. Use una red de confianza.", "As credenciais são enviadas ao proxy sem criptografia. Use uma rede confiável.", "Kimlik bilgileri proxy’ye şifrelenmeden gönderilir. Güvenilir bir ağ kullanın.", "פרטי האימות נשלחים לשרת ה־Proxy בחיבור לא מוצפן. יש להשתמש ברשת מהימנה."}},
   {"旧身份待确认，尚未连接服务器", {"旧身份待确认，尚未连接服务器", "Old identity needs confirmation; not connected", "Подтвердите прежний ID; сервер не подключён", "舊身分待確認，尚未連線至伺服器", "旧 ID の確認待ち・サーバー未接続", "이전 ID 확인 대기 중 · 서버 연결 안 됨", "Bisherige ID bestätigen; nicht verbunden", "Ancien ID à confirmer ; non connecté", "ID anterior pendiente de confirmar; sin conexión", "ID anterior aguardando confirmação; desconectado", "Önceki kimlik onay bekliyor; bağlı değil", "נדרש אישור למזהה הישן; אין חיבור"}},
   {"确认旧设备身份", {"确认旧设备身份", "Confirm old device identity", "Подтвердить прежний ID", "確認舊裝置身分", "旧デバイス ID を確認", "이전 기기 ID 확인", "Bisherige Geräte-ID bestätigen", "Confirmer l’ancien ID", "Confirmar identidad anterior", "Confirmar identidade anterior", "Önceki cihaz kimliğini onayla", "אישור זהות המכשיר הישנה"}},
   {"旧缓存未记录签发服务器。仅在确认旧 ID 属于所示服务器时使用。注册新 ID 后，其他设备需更新 ID 和密码。取消会继续等待。", {"旧缓存未记录签发服务器。仅在确认旧 ID 属于所示服务器时使用。注册新 ID 后，其他设备需更新 ID 和密码。取消会继续等待。", "Old caches do not identify the issuing server. Use the old ID only if it belongs to the server shown. A new ID changes the ID and password used by other devices. Cancel keeps waiting.", "Старый кэш не хранит выдавший ID сервер. Используйте прежний ID, только если он принадлежит указанному серверу. При новом ID другим устройствам нужны новые ID и пароль. Отмена оставит ожидание.", "舊快取未記錄簽發伺服器。僅在確認舊 ID 屬於所示伺服器時使用。註冊新 ID 後，其他裝置需更新 ID 和密碼。取消會繼續等待。", "旧キャッシュには発行元サーバーが記録されていません。表示中のサーバーが発行元の場合のみ旧 ID を使用してください。新規登録すると、接続する端末で ID とパスワードの更新が必要です。キャンセルすると確認待ちを続けます。", "이전 캐시에는 ID를 발급한 서버가 기록되어 있지 않습니다. 표시된 서버에서 발급한 ID인 경우에만 사용하세요. 새 ID를 등록하면 다른 기기에서 ID와 비밀번호를 갱신해야 합니다. 취소하면 계속 대기합니다.", "Im alten Cache fehlt der ausstellende Server. Die bisherige ID nur nutzen, wenn sie zu diesem Server gehört. Bei einer neuen ID müssen andere Geräte ID und Passwort aktualisieren. Abbrechen wartet weiter.", "L’ancien cache ne précise pas le serveur émetteur. N’utilisez l’ancien ID que s’il appartient au serveur affiché. Un nouvel ID impose de mettre à jour ID et mot de passe sur les autres appareils. Annuler laisse en attente.", "La caché antigua no identifica al servidor emisor. Use el ID anterior solo si pertenece al servidor mostrado. Un ID nuevo requiere actualizar ID y contraseña en los otros dispositivos. Cancelar mantiene la espera.", "O cache antigo não identifica o servidor emissor. Use o ID anterior só se pertencer ao servidor exibido. Um novo ID exige atualizar ID e senha nos outros dispositivos. Cancelar mantém a espera.", "Eski önbellek kimliği veren sunucuyu kaydetmez. Eski kimliği yalnızca gösterilen sunucuya aitse kullanın. Yeni kimlikte diğer cihazların kimlik ve parolayı güncellemesi gerekir. İptal ederseniz beklenir.", "המטמון הישן אינו מציין איזה שרת הנפיק את המזהה. השתמשו במזהה הישן רק אם הוא שייך לשרת המוצג. מזהה חדש מחייב עדכון מזהה וסיסמה במכשירים האחרים. ביטול משאיר את ההמתנה."}},
@@ -1098,6 +1114,22 @@ inline constexpr NamedTranslation kNamedTranslations[] = {
   {"signaling_proxy_hint", "proxy:8080（留空直连）"},
   {"signaling_proxy_invalid", "代理地址无效。请输入网络管理员提供的 HTTP 代理，例如 proxy.example:8080。"},
   {"server_upgrading", "服务器升级中"},
+  {"network_proxy", "网络代理"},
+  {"proxy_off", "不使用代理"},
+  {"proxy_system", "使用系统固定代理"},
+  {"proxy_manual", "手动设置"},
+  {"proxy_legacy", "仅用于 ID（旧设置）"},
+  {"proxy_user", "代理用户名（可选）"},
+  {"proxy_password", "代理密码"},
+  {"proxy_address", "代理地址"},
+  {"network_proxy_invalid", "请检查代理地址和账号设置。"},
+  {"proxy_system_missing", "未找到可用的固定代理，请手动设置。"},
+  {"proxy_check", "检测代理"},
+  {"proxy_ready", "ID 服务可达。中继将在远控时验证。"},
+  {"proxy_unreachable", "无法通过代理连接 ID 服务"},
+  {"proxy_relay_unavailable", "无法通过代理取得中继地址"},
+  {"proxy_host_pending", "正在等待后台宿主确认设置"},
+  {"proxy_credential_hint", "代理认证信息通过明文连接发送，请仅在可信网络中使用。"},
   {"legacy_identity_pending", "旧身份待确认，尚未连接服务器"},
   {"confirm_legacy_identity", "确认旧设备身份"},
   {"legacy_identity_prompt", "旧缓存未记录签发服务器。仅在确认旧 ID 属于所示服务器时使用。注册新 ID 后，其他设备需更新 ID 和密码。取消会继续等待。"},
@@ -1732,6 +1764,22 @@ inline constexpr const char* kSlintLiterals[] = {
   X(signaling_proxy_hint) \
   X(signaling_proxy_invalid) \
   X(server_upgrading) \
+  X(network_proxy) \
+  X(proxy_off) \
+  X(proxy_system) \
+  X(proxy_manual) \
+  X(proxy_legacy) \
+  X(proxy_user) \
+  X(proxy_password) \
+  X(proxy_address) \
+  X(network_proxy_invalid) \
+  X(proxy_system_missing) \
+  X(proxy_check) \
+  X(proxy_ready) \
+  X(proxy_unreachable) \
+  X(proxy_relay_unavailable) \
+  X(proxy_host_pending) \
+  X(proxy_credential_hint) \
   X(legacy_identity_pending) \
   X(confirm_legacy_identity) \
   X(legacy_identity_prompt) \
