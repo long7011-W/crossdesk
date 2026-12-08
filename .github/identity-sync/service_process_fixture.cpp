@@ -105,7 +105,7 @@ int main(int argc, char** argv) try {
       crossdesk::ServerIdentityStore identities(Json::parse(crossdesk::private_file::Read(cache / crossdesk::ServerIdentityStore::kFile)));
       std::string identity;
       if (std::string(argv[2]) == "0") {
-        const auto bytes = crossdesk::private_file::Read(cache / "secure_cache_v3.enc");
+        const auto bytes = crossdesk::private_file::ReadLegacy(cache / "secure_cache_v3.enc");
         crossdesk::credential_cache::CacheV3 data{};
         Check(bytes.size() == sizeof(data), "Invalid public GUI cache length");
         std::memcpy(&data, bytes.data(), sizeof(data));
