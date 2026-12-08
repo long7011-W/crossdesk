@@ -1689,6 +1689,19 @@ int GuiApplication::Run(bool login_launch) {
   }
 #endif
 #if defined(__linux__) && !defined(__OHOS__)
+  HeadlessConsole::Instance().BindIdentity([this] {
+    const auto endpoint = settings_.SelfHostedEndpoint();
+    const ServerIdentityStore store(settings_.ServerIdentities());
+    const bool applicable = config_center_->IsSelfHosted() && IdConnectionsAllowed() &&
+        !store.LegacyIdentity().empty() && store.Get(endpoint).empty();
+    const std::string state = !applicable ? "not_required"
+        : LegacyIdentityPending() ? "confirmation_required"
+        : CanRegisterDevice() ? "identity_rejected" : "choice_saved";
+    return nlohmann::json{{"server", endpoint}, {"legacy_device", store.LegacyIdentity().substr(0, 9)},
+        {"state", state}, {"online", signal_connected_.load()}}.dump();
+  }, [this](bool reuse, const std::string& endpoint, const std::string& id) {
+    return ResolveLegacyIdentity(reuse, endpoint, id);
+  });
   HeadlessConsole::Instance().BindSettings(
       config_center_.get(), [this] {
         std::lock_guard<std::mutex> lock(password_change_mutex_);
@@ -7186,10 +7199,22 @@ bool GuiApplication::LegacyIdentityPending() const {
 
 bool GuiApplication::ResolveLegacyIdentity(bool reuse, const std::string& endpoint,
                                            const std::string& expected_id) {
-  if (!LegacyIdentityPending() || HasActiveSession() ||
+  if (!IdConnectionsAllowed() || !config_center_->IsSelfHosted() || HasActiveSession() ||
       expected_id.empty() || endpoint != settings_.SelfHostedEndpoint() ||
       expected_id != settings_.LegacyDeviceId())
     return false;
+  {
+    std::lock_guard lock(password_change_mutex_);
+    if (password_change_pending_ || credential_recovery_in_progress_) return false;
+  }
+  if (!LegacyIdentityPending()) {
+    const ServerIdentityStore store(settings_.ServerIdentities());
+    // Rejected legacy reuse needs the same explicit registration path as the GUI.
+    if (reuse || !CanRegisterDevice() || !store.Get(endpoint).empty() ||
+        store.LoginIdentity(endpoint) != store.LegacyIdentity() ||
+        expected_id != std::string(client_id_)) return false;
+    return ForceSignalReconnect(true) == 0;
+  }
 #ifdef _WIN32
   if (managed_host_frontend_)
     return SendLocalHostCommand({{"op", "legacy_identity"}, {"reuse", reuse},
@@ -9713,6 +9738,7 @@ void GuiApplication::Cleanup() {
 #endif
 #if defined(__linux__) && !defined(__OHOS__)
   HeadlessConsole::Instance().BindSettings(nullptr, {}, {});
+  HeadlessConsole::Instance().BindIdentity({}, {});
 #endif
   if (!ui_) {
     SDL_Quit();

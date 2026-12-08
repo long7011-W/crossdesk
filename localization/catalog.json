@@ -16505,6 +16505,34 @@
       "pt-BR": "Não foi possível concluir a escolha. Tente novamente; a identidade anterior foi mantida.",
       "tr": "Kimlik seçimi tamamlanamadı. Yeniden deneyin; eski kimlik korundu.",
       "he": "לא ניתן להשלים את הבחירה. נסו שוב; הזהות הישנה נשמרה."
+    },
+    "旧身份迁移：identity status 查看端点和旧 ID；identity reuse <端点> <旧ID> 复用；identity new <端点> <旧ID> 明确允许新注册。": {
+      "zh-Hans": "旧身份迁移：identity status 查看端点和旧 ID；identity reuse <端点> <旧ID> 复用；identity new <端点> <旧ID> 明确允许新注册。",
+      "en": "Legacy identity: identity status; identity reuse <server> <old-id>; identity new <server> <old-id> explicitly permits registration.",
+      "ru": "Старый ID: identity status; identity reuse <сервер> <старый-ID>; identity new <сервер> <старый-ID> разрешает новую регистрацию.",
+      "zh-Hant": "舊身分遷移：identity status 查看端點和舊 ID；identity reuse <端點> <舊ID> 沿用；identity new <端點> <舊ID> 明確允許新註冊。",
+      "ja": "旧 ID の移行：identity status で確認。identity reuse <サーバー> <旧ID> で再利用、identity new <サーバー> <旧ID> で新規登録を許可します。",
+      "ko": "이전 ID 이전: identity status로 확인합니다. identity reuse <서버> <이전ID>로 재사용하거나 identity new <서버> <이전ID>로 새 등록을 허용합니다.",
+      "de": "Alte Identität: identity status; identity reuse <Server> <alte-ID>; identity new <Server> <alte-ID> erlaubt die Neuregistrierung.",
+      "fr": "Ancienne identité : identity status ; identity reuse <serveur> <ancien-id> ; identity new <serveur> <ancien-id> autorise une nouvelle inscription.",
+      "es": "Identidad anterior: identity status; identity reuse <servidor> <id-anterior>; identity new <servidor> <id-anterior> permite un nuevo registro.",
+      "pt-BR": "Identidade anterior: identity status; identity reuse <servidor> <id-anterior>; identity new <servidor> <id-anterior> permite um novo registro.",
+      "tr": "Eski kimlik: identity status; identity reuse <sunucu> <eski-kimlik>; identity new <sunucu> <eski-kimlik> yeni kayda açıkça izin verir.",
+      "he": "זהות ישנה: identity status; הפקודה identity reuse <server> <old-id> לשימוש חוזר; identity new <server> <old-id> לאישור רישום חדש."
+    },
+    "已提交选择；使用 status 检查服务器认证结果。": {
+      "zh-Hans": "已提交选择；使用 status 检查服务器认证结果。",
+      "en": "Choice submitted; use status to check server authentication.",
+      "ru": "Выбор отправлен; проверьте аутентификацию командой status.",
+      "zh-Hant": "已提交選擇；使用 status 檢查伺服器驗證結果。",
+      "ja": "選択を送信しました。status でサーバー認証の結果を確認してください。",
+      "ko": "선택을 제출했습니다. status로 서버 인증 결과를 확인하세요.",
+      "de": "Auswahl übermittelt; Serveranmeldung mit status prüfen.",
+      "fr": "Choix envoyé ; vérifiez l’authentification avec status.",
+      "es": "Elección enviada; compruebe la autenticación con status.",
+      "pt-BR": "Escolha enviada; verifique a autenticação com status.",
+      "tr": "Seçim gönderildi; sunucu kimlik doğrulamasını status ile kontrol edin.",
+      "he": "הבחירה נשלחה; בדקו את האימות בשרת בעזרת status."
     }
   },
   "desktop": {
@@ -16873,7 +16901,9 @@
     "legacy_identity_prompt": "旧缓存未记录签发服务器。仅在确认旧 ID 属于所示服务器时使用。注册新 ID 后，其他设备需更新 ID 和密码。取消会继续等待。",
     "legacy_identity_reuse": "使用旧 ID 登录",
     "legacy_identity_new": "注册新 ID（保留旧备份）",
-    "legacy_identity_failed": "身份选择未完成，请重试。旧身份已保留。"
+    "legacy_identity_failed": "身份选择未完成，请重试。旧身份已保留。",
+    "console_identity_help": "旧身份迁移：identity status 查看端点和旧 ID；identity reuse <端点> <旧ID> 复用；identity new <端点> <旧ID> 明确允许新注册。",
+    "console_identity_saved": "已提交选择；使用 status 检查服务器认证结果。"
   },
   "slint": [
     "此端口已被占用，",
@@ -17855,7 +17885,9 @@
       "旧缓存未记录签发服务器。仅在确认旧 ID 属于所示服务器时使用。注册新 ID 后，其他设备需更新 ID 和密码。取消会继续等待。",
       "使用旧 ID 登录",
       "注册新 ID（保留旧备份）",
-      "身份选择未完成，请重试。旧身份已保留。"
+      "身份选择未完成，请重试。旧身份已保留。",
+      "旧身份迁移：identity status 查看端点和旧 ID；identity reuse <端点> <旧ID> 复用；identity new <端点> <旧ID> 明确允许新注册。",
+      "已提交选择；使用 status 检查服务器认证结果。"
     ],
     "android": [
       "切换应用时进入画中画",

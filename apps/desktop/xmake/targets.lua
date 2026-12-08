@@ -479,6 +479,11 @@ function setup_targets()
                 "apps/desktop/src/platform/linux/headless/headless_settings.cpp")
         target_end()
 
+        target("headless_identity_test")
+            set_kind("binary")
+            set_default(false)
+            add_deps("headless_console", "minirtc")
+            add_files("apps/desktop/tests/headless_identity_test.cpp")
     end
 
     target("speaker_capturer")

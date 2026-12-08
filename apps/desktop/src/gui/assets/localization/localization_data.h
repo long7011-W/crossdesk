@@ -730,6 +730,8 @@ inline constexpr TranslationRow kTranslationRows[] = {
   {"使用旧 ID 登录", {"使用旧 ID 登录", "Sign in with old ID", "Войти с прежним ID", "使用舊 ID 登入", "旧 ID でログイン", "이전 ID로 로그인", "Mit bisheriger ID anmelden", "Se connecter avec l’ancien ID", "Entrar con el ID anterior", "Entrar com o ID anterior", "Eski kimlikle giriş yap", "כניסה עם המזהה הישן"}},
   {"注册新 ID（保留旧备份）", {"注册新 ID（保留旧备份）", "Register new ID (keep backup)", "Новый ID (сохранить копию)", "註冊新 ID（保留舊備份）", "新しい ID を登録（バックアップ保持）", "새 ID 등록 (백업 유지)", "Neue ID registrieren (Backup behalten)", "Nouvel ID (garder la sauvegarde)", "Nuevo ID (conservar copia)", "Novo ID (manter backup)", "Yeni kimlik kaydet (yedeği koru)", "מזהה חדש (שמירת הגיבוי)"}},
   {"身份选择未完成，请重试。旧身份已保留。", {"身份选择未完成，请重试。旧身份已保留。", "The identity choice could not be completed. Retry; the old identity was kept.", "Не удалось применить выбор. Повторите; прежний ID сохранён.", "身分選擇未完成，請重試。舊身分已保留。", "ID の選択を完了できませんでした。再試行してください。旧 ID は保持されています。", "ID 선택을 완료하지 못했습니다. 다시 시도하세요. 이전 ID는 보존되었습니다.", "Die Auswahl konnte nicht abgeschlossen werden. Erneut versuchen; die bisherige ID bleibt erhalten.", "Le choix n’a pas pu être appliqué. Réessayez ; l’ancienne identité a été conservée.", "No se pudo completar la elección. Reintente; se conservó la identidad anterior.", "Não foi possível concluir a escolha. Tente novamente; a identidade anterior foi mantida.", "Kimlik seçimi tamamlanamadı. Yeniden deneyin; eski kimlik korundu.", "לא ניתן להשלים את הבחירה. נסו שוב; הזהות הישנה נשמרה."}},
+  {"旧身份迁移：identity status 查看端点和旧 ID；identity reuse <端点> <旧ID> 复用；identity new <端点> <旧ID> 明确允许新注册。", {"旧身份迁移：identity status 查看端点和旧 ID；identity reuse <端点> <旧ID> 复用；identity new <端点> <旧ID> 明确允许新注册。", "Legacy identity: identity status; identity reuse <server> <old-id>; identity new <server> <old-id> explicitly permits registration.", "Старый ID: identity status; identity reuse <сервер> <старый-ID>; identity new <сервер> <старый-ID> разрешает новую регистрацию.", "舊身分遷移：identity status 查看端點和舊 ID；identity reuse <端點> <舊ID> 沿用；identity new <端點> <舊ID> 明確允許新註冊。", "旧 ID の移行：identity status で確認。identity reuse <サーバー> <旧ID> で再利用、identity new <サーバー> <旧ID> で新規登録を許可します。", "이전 ID 이전: identity status로 확인합니다. identity reuse <서버> <이전ID>로 재사용하거나 identity new <서버> <이전ID>로 새 등록을 허용합니다.", "Alte Identität: identity status; identity reuse <Server> <alte-ID>; identity new <Server> <alte-ID> erlaubt die Neuregistrierung.", "Ancienne identité : identity status ; identity reuse <serveur> <ancien-id> ; identity new <serveur> <ancien-id> autorise une nouvelle inscription.", "Identidad anterior: identity status; identity reuse <servidor> <id-anterior>; identity new <servidor> <id-anterior> permite un nuevo registro.", "Identidade anterior: identity status; identity reuse <servidor> <id-anterior>; identity new <servidor> <id-anterior> permite um novo registro.", "Eski kimlik: identity status; identity reuse <sunucu> <eski-kimlik>; identity new <sunucu> <eski-kimlik> yeni kayda açıkça izin verir.", "זהות ישנה: identity status; הפקודה identity reuse <server> <old-id> לשימוש חוזר; identity new <server> <old-id> לאישור רישום חדש."}},
+  {"已提交选择；使用 status 检查服务器认证结果。", {"已提交选择；使用 status 检查服务器认证结果。", "Choice submitted; use status to check server authentication.", "Выбор отправлен; проверьте аутентификацию командой status.", "已提交選擇；使用 status 檢查伺服器驗證結果。", "選択を送信しました。status でサーバー認証の結果を確認してください。", "선택을 제출했습니다. status로 서버 인증 결과를 확인하세요.", "Auswahl übermittelt; Serveranmeldung mit status prüfen.", "Choix envoyé ; vérifiez l’authentification avec status.", "Elección enviada; compruebe la autenticación con status.", "Escolha enviada; verifique a autenticação com status.", "Seçim gönderildi; sunucu kimlik doğrulamasını status ile kontrol edin.", "הבחירה נשלחה; בדקו את האימות בשרת בעזרת status."}},
 };
 
 struct NamedTranslation { const char* name; const char* literal; };
@@ -1100,6 +1102,8 @@ inline constexpr NamedTranslation kNamedTranslations[] = {
   {"legacy_identity_reuse", "使用旧 ID 登录"},
   {"legacy_identity_new", "注册新 ID（保留旧备份）"},
   {"legacy_identity_failed", "身份选择未完成，请重试。旧身份已保留。"},
+  {"console_identity_help", "旧身份迁移：identity status 查看端点和旧 ID；identity reuse <端点> <旧ID> 复用；identity new <端点> <旧ID> 明确允许新注册。"},
+  {"console_identity_saved", "已提交选择；使用 status 检查服务器认证结果。"},
 };
 inline constexpr const char* kSlintLiterals[] = {
   "此端口已被占用，",
@@ -1731,7 +1735,9 @@ inline constexpr const char* kSlintLiterals[] = {
   X(legacy_identity_prompt) \
   X(legacy_identity_reuse) \
   X(legacy_identity_new) \
-  X(legacy_identity_failed)
+  X(legacy_identity_failed) \
+  X(console_identity_help) \
+  X(console_identity_saved)
 
 }  // namespace localization
 }  // namespace crossdesk
