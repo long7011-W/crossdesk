@@ -243,7 +243,8 @@ void GuiRuntime::ConnectLan(const std::string& address, unsigned port,
     props->control_mouse_ = !background;
     props->enable_mouse_control_ = !background;
     props->audio_capture_button_pressed_ = !background;
-    props->remember_password_ = remember_password;
+    props->used_temporary_password_ = !TemporaryPassword::Normalize(password).empty();
+    props->remember_password_ = remember_password && !props->used_temporary_password_;
     if (remember_password && lan::ValidPassword(password))
       std::memcpy(props->remote_password_, password.data(), password.size());
     auto session =
@@ -324,6 +325,9 @@ void GuiRuntime::BeginShutdown() {
   if (stopping_) return;
   stopping_ = true;
   StopMicrophone();
+#ifdef _WIN32
+  session_microphone_defaults_.SetConnected(false);
+#endif
   shutdown_report_at_ =
       std::chrono::steady_clock::now() + std::chrono::seconds(5);
   if (lan_) lan_->Stop();

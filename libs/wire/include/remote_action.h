@@ -43,6 +43,8 @@ enum ControlType {
   microphone_status = 19,
   cursor_image = 20,
   display_windows = 21,
+  disconnect_lock_request = 22,
+  disconnect_lock_result = 23,
 };
 
 enum class MicrophoneState { off, ready, busy, unavailable };
@@ -215,6 +217,7 @@ struct HostInfo {
   // Optional; legacy peers keep the original single-file transfer UI.
   bool supports_file_browser;
   bool supports_chunked_clipboard_text;
+  bool supports_clipboard_write_ack;
   bool supports_file_clipboard;
   int file_clipboard_version;
   // A controller advertises this after its cursor receiver is ready.
@@ -248,6 +251,7 @@ struct PrivacyStatus {
   char reason[256];
   // Monotonic event counter retained across status heartbeats and recovery.
   uint32_t local_unlock_revision;
+  bool physical_displays_off;
 };
 
 struct VideoSettings {
@@ -261,6 +265,7 @@ struct VideoSettings {
 struct VideoCodecStatus {
   char encoder[128];
   char hevc_timeout_stream[128];
+  char capture_method[64];
 };
 
 inline bool ValidVideoSettings(const VideoSettings& settings) {
@@ -289,6 +294,12 @@ struct RemoteAction {
     VideoSettings vs;
     VideoCodecStatus vcs;
   };
+
+  // Only hosts supporting a one-time lock advertise their disconnect policy.
+  std::optional<bool> lock_on_disconnect;
+  bool other_controllers_connected = false;
+  uint32_t lock_request_id = 0;
+  bool lock_accepted = false;
 
   // Optional order of pointer events across the motion and reliable streams.
   uint64_t pointer_sequence = 0;

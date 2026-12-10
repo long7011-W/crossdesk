@@ -1,4 +1,5 @@
 #import "CrossDeskRTCBridge.h"
+#import "MicrophoneInput.h"
 
 #import <CoreMedia/CoreMedia.h>
 #import <Security/Security.h>
@@ -97,6 +98,7 @@ UIImage *CursorUIImage(const crossdesk::CapturedCursorImage& bitmap, CGFloat sca
 }
 
 struct RTCState {
+  crossdesk::mobile_controller::MobileMicrophone<crossdesk::ios::MicrophoneInput> microphone;
   std::shared_ptr<const crossdesk::CapturedCursorImage> rendered_cursor;
   UIImage *cursor_image = nil;
   crossdesk::mobile_controller::MobileCursorPresentation cursor;
@@ -121,6 +123,7 @@ struct RTCState {
   std::string signaling_proxy;
   bool proxy_remote_session = false;
   int signal_port = 0;
+  bool force_relay = false;
   MiniRtcVideoDegradationPreference video_adaptation_policy =
       MiniRtcVideoDegradationPreference::MaintainResolution;
   bool identity_ready = false;
@@ -428,6 +431,7 @@ void DispatchMain(dispatch_block_t block) {
               size:(size_t)size
           sourceID:(const char *)sourceID
       sourceIDSize:(size_t)sourceIDSize
+            sender:(std::string_view)sender
         generation:(uint64_t)generation;
 - (void)handleStats:(const MiniRtcNetTrafficStats *)stats
                mode:(MiniRtcTraversalMode)mode
@@ -458,7 +462,8 @@ void OnVideoFrame(const MiniRtcVideoFrame *frame, const char *, size_t,
 }
 
 void OnAudioBuffer(const char *data, size_t size, const char *, size_t,
-                   const char *, size_t, void *user_data) {
+                   const char *stream, size_t length, void *user_data) {
+  if (stream && std::string_view(stream, length) == crossdesk::kMicrophoneStream) return;
   auto *context = static_cast<CallbackContext *>(user_data);
   CrossDeskRTCBridge *owner = context ? context->owner : nil;
   if (owner && context->role == PeerRole::Controller && data && size > 0 &&
@@ -467,7 +472,7 @@ void OnAudioBuffer(const char *data, size_t size, const char *, size_t,
   }
 }
 
-void OnDataBuffer(const char *data, size_t size, const char *, size_t,
+void OnDataBuffer(const char *data, size_t size, const char *sender, size_t sender_size,
                   const char *source_id, size_t source_id_size,
                   void *user_data) {
   auto *context = static_cast<CallbackContext *>(user_data);
@@ -478,6 +483,7 @@ void OnDataBuffer(const char *data, size_t size, const char *, size_t,
                  size:size
              sourceID:source_id
          sourceIDSize:source_id_size
+               sender:(sender ? std::string_view(sender, sender_size) : std::string_view())
            generation:context->generation];
   }
 }
@@ -548,7 +554,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   params.hardware_acceleration = true;
   params.native_video_output = true;
   params.av1_encoding = false;
-  params.turn_mode = MiniRtcTurnMode::MiniRtcTurnAutoUdpTcp;
+  params.turn_mode = MiniRtcTurnAutoUdpTcp;
   params.enable_srtp = true;
   params.video_content_type = MiniRtcVideoContentType::ScreenContent;
   params.video_quality = MiniRtcVideoQuality::MiniRtcVideoQualityHigh;
@@ -881,6 +887,29 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   });
 }
 
+- (void)notifyDisconnectLockResult:(uint32_t)requestID accepted:(BOOL)accepted generation:(uint64_t)generation {
+  DispatchMain(^{
+    if (![self isControllerGenerationActive:generation]) return;
+    id<CrossDeskRTCBridgeDelegate> delegate = self.delegate;
+    if ([delegate respondsToSelector:@selector(rtcBridge:disconnectLockResult:accepted:)])
+      [delegate rtcBridge:self disconnectLockResult:requestID accepted:accepted];
+  });
+}
+
+- (void)requestDisconnectLock:(uint32_t)requestID {
+  const uint64_t generation = _activeControllerGeneration.load();
+  dispatch_async(_rtcQueue, ^{
+    if (![self isControllerGenerationActive:generation] || !requestID) return;
+    RemoteAction action{};
+    action.type = ControlType::disconnect_lock_request;
+    action.lock_request_id = requestID;
+    const auto bytes = action.to_json();
+    if (!self->_state->controller_peer || MiniRtcSendReliableDataFrame(
+            self->_state->controller_peer, bytes.data(), bytes.size(), kControlStream) != 0)
+      [self notifyDisconnectLockResult:requestID accepted:NO generation:generation];
+  });
+}
+
 - (void)sendDisplayResolution:(NSInteger)displayID
                   displayKey:(NSString *)displayKey
                        width:(NSInteger)width
@@ -974,6 +1003,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
                  password:(NSString *)password
               expectedKey:(NSString *)expectedKey
                     saved:(BOOL)saved
+               forceRelay:(BOOL)forceRelay
        displayResolutions:(NSData *)displayResolutions {
   std::vector<crossdesk::DisplayResolutionPreference> preferences;
   if (displayResolutions.length > 0 && displayResolutions.length <= 65536) {
@@ -999,6 +1029,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   _activeControllerGeneration.store(0);
   dispatch_async(_rtcQueue, ^{
     if (generation != self->_controllerGenerationCounter.load()) return;
+    self->_state->force_relay = forceRelay;
     self->_state->pending_remote_id = identifier;
     self->_state->preferred_display_resolutions = preferences;
     self->_state->pending_controller_generation = generation;
@@ -1204,6 +1235,41 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   action.d = static_cast<int>(displayIndex);
   [self sendMessage:action.to_json() reliable:YES stream:kControlStream];
   [self requestKeyFrame];
+}
+
++ (BOOL)activatePlaybackAudio {
+  return crossdesk::ios::MicrophoneInput::ActivatePlayback();
+}
+
+- (void)tickMicrophone:(uint32_t)request generation:(uint64_t)generation {
+  if (![self isControllerGenerationActive:generation] || _state->microphone.request() != request) return;
+  _state->microphone.Tick();
+  if (!_state->microphone.pending()) return;
+  __weak CrossDeskRTCBridge *owner = self;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, _state->microphone.pollDelayMs() * NSEC_PER_MSEC), _rtcQueue, ^{
+    [owner tickMicrophone:request generation:generation];
+  });
+}
+
+- (void)setMicrophoneRequest:(uint32_t)request windows:(BOOL)windows {
+  const auto generation = _activeControllerGeneration.load();
+  dispatch_async(_rtcQueue, ^{
+    if (![self isControllerGenerationActive:generation]) return;
+    if (!request) { self->_state->microphone.Stop(); return; }
+    const auto& remote = self->_state->pending_remote_id;
+    const auto target = remote.find(':') == std::string::npos ? remote : self->_state->direct.RemotePeerId();
+    __weak CrossDeskRTCBridge *owner = self;
+    self->_state->microphone.Start(self->_state->controller_peer, target, request, windows,
+        [owner, generation](uint32_t id, bool sharing, const char* error) {
+          NSString *message = [NSString stringWithUTF8String:error];
+          DispatchMain(^{
+            CrossDeskRTCBridge *bridge = owner;
+            if ([bridge isControllerGenerationActive:generation])
+              [bridge.delegate rtcBridge:bridge microphoneRequest:id sharing:sharing error:message];
+          });
+        });
+    [self tickMicrophone:request generation:generation];
+  });
 }
 
 - (void)setAudioEnabled:(BOOL)enabled {
@@ -1436,6 +1502,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   _state->controller_login = "C-" + _state->identity_base;
   MiniRtcParams params = MakeParams(*_state, _state->controller_login,
                              &_state->controller_context);
+  if (!direct && _state->force_relay) params.turn_mode = MiniRtcTurnForceUdpTcp;
   _state->controller_peer = direct ? MiniRtcCreatePeer(&params) : crossdesk::mobile_controller::CreateIdPeer(
       params, _state->signaling_proxy, _state->proxy_remote_session);
   MiniRtcSetDiagnosticDirectory(_state->controller_peer, CrossDeskRTCBridge.diagnosticDirectory.fileSystemRepresentation);
@@ -1450,6 +1517,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   // This native iOS peer is controller-only and does not publish a local
   // display. Remote display receivers are created from the host's SDP.
   MiniRtcAddAudioStream(_state->controller_peer, kAudioStream);
+  MiniRtcAddAudioStream(_state->controller_peer, crossdesk::kMicrophoneStream);
   MiniRtcAddDataStream(_state->controller_peer, kDataStream, false);
   MiniRtcAddDataStream(_state->controller_peer, kMouseStream, true);
   MiniRtcAddDataStream(_state->controller_peer, crossdesk::kCursorImageStream, true);
@@ -1510,6 +1578,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
 }
 
 - (void)destroyControllerPeer {
+  _state->microphone.Stop();
   _state->GameEvent(crossdesk::mobile_controller::GameControl::reset);
   _state->game_pointer = {};
   _activeControllerGeneration.store(0);
@@ -2088,6 +2157,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
               size:(size_t)size
           sourceID:(const char *)sourceID
       sourceIDSize:(size_t)sourceIDSize
+            sender:(std::string_view)sender
         generation:(uint64_t)generation {
   if (!data || size == 0 || !sourceID) return;
   const std::string source(sourceID, sourceIDSize);
@@ -2106,13 +2176,18 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
     }
     RemoteAction action{};
     if (!action.from_json(std::string(data, size))) return;
+    if (action.type == ControlType::microphone_status) {
+      _state->microphone.Reply(sender, action.microphone);
+      return;
+    }
     if (action.type == ControlType::video_codec_status) {
       NSString *encoder = [NSString stringWithUTF8String:action.vcs.encoder];
+      NSString *method = [NSString stringWithUTF8String:action.vcs.capture_method];
       DispatchMain(^{
         if (![self isControllerGenerationActive:generation]) return;
         id<CrossDeskRTCBridgeDelegate> delegate = self.delegate;
-        if ([delegate respondsToSelector:@selector(rtcBridge:didUpdateRemoteVideoEncoder:)])
-          [delegate rtcBridge:self didUpdateRemoteVideoEncoder:encoder ?: @""];
+        if ([delegate respondsToSelector:@selector(rtcBridge:didUpdateRemoteVideoEncoder:captureMethod:)])
+          [delegate rtcBridge:self didUpdateRemoteVideoEncoder:encoder ?: @"" captureMethod:method ?: @""];
       });
       return;
     }
@@ -2125,6 +2200,10 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
         if ([delegate respondsToSelector:@selector(rtcBridge:didReceivePrivacyStatus:)])
           [delegate rtcBridge:self didReceivePrivacyStatus:status];
       });
+      return;
+    }
+    if (action.type == ControlType::disconnect_lock_result) {
+      [self notifyDisconnectLockResult:action.lock_request_id accepted:action.lock_accepted generation:generation];
       return;
     }
     if (action.type == ControlType::display_resolution_status ||
@@ -2159,6 +2238,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
     const BOOL supports_video_settings = action.i.supports_video_settings;
     const BOOL supports_high_frame_rate = action.i.supports_high_frame_rate;
     const BOOL supports_text_input = action.i.supports_text_input;
+    const BOOL supports_microphone = action.i.supports_microphone;
     const BOOL supports_pen = action.i.supports_native_pen;
     const BOOL supports_touch = action.i.supports_native_touch;
     const BOOL supports_relative_mouse = action.i.supports_relative_mouse;
@@ -2174,6 +2254,8 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
         initWithBytes:action.i.host_name
                length:action.i.host_name_size
              encoding:NSUTF8StringEncoding];
+    NSNumber *lock_policy = action.lock_on_disconnect ? @(*action.lock_on_disconnect) : nil;
+    const BOOL other_controllers = action.other_controllers_connected;
     NSString *app_version = crossdesk::IsValidAppVersion(action.i.app_version)
         ? [NSString stringWithUTF8String:action.i.app_version] : nil;
     NSMutableArray<NSString *> *display_names =
@@ -2200,7 +2282,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
       id<CrossDeskRTCBridgeDelegate> delegate = self.delegate;
       if ([delegate respondsToSelector:
               @selector(rtcBridge:didReceiveHostName:appVersion:platform:displayNames:
-                                  displaySizes:supportsVideoSettings:supportsHighFrameRate:supportsTextInput:supportsRelativeMouse:supportsNativeTouch:supportsNativePen:)]) {
+                                  displaySizes:supportsVideoSettings:supportsHighFrameRate:supportsTextInput:supportsRelativeMouse:supportsNativeTouch:supportsNativePen:supportsMicrophone:lockOnDisconnect:otherControllersConnected:)]) {
         [delegate rtcBridge:self
             didReceiveHostName:host_name ?: @""
                     appVersion:app_version ?: @""
@@ -2211,7 +2293,8 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
          supportsHighFrameRate:supports_high_frame_rate
              supportsTextInput:supports_text_input
          supportsRelativeMouse:supports_relative_mouse supportsNativeTouch:supports_touch
-             supportsNativePen:supports_pen];
+             supportsNativePen:supports_pen supportsMicrophone:supports_microphone
+               lockOnDisconnect:lock_policy otherControllersConnected:other_controllers];
       }
     });
     return;
@@ -2430,7 +2513,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
     return CrossDeskTrafficStats{inbound.bitrate, outbound.bitrate,
                                  inbound.loss_rate};
   };
-  const CrossDeskNetworkStats snapshot{
+  CrossDeskNetworkStats snapshot{
       traffic(stats->video_inbound_stats, stats->video_outbound_stats),
       traffic(stats->audio_inbound_stats, stats->audio_outbound_stats),
       traffic(stats->data_inbound_stats, stats->data_outbound_stats),
@@ -2438,7 +2521,8 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
       stats->rtt_ms, static_cast<BOOL>(stats->srtp_active),
       mode == MiniRtcTraversalMode::MiniRtcTraversalP2P ? CrossDeskTraversalModeDirect
       : mode == MiniRtcTraversalMode::MiniRtcTraversalRelay ? CrossDeskTraversalModeRelay
-                                    : CrossDeskTraversalModeUnknown};
+                                    : CrossDeskTraversalModeUnknown, {}};
+  CopyCString(snapshot.relayProtocol, sizeof(snapshot.relayProtocol), stats->relay_protocol);
   NSString *decoder = [[NSString alloc]
       initWithBytes:stats->video_decoder
              length:strnlen(stats->video_decoder, sizeof(stats->video_decoder))

@@ -229,7 +229,8 @@
     <string name="text_872428a7210d5e0c" formatted="false">"Rede"</string>
     <string name="text_4eafa9e925b30bcd" formatted="false">"Personalizado"</string>
     <string name="text_dffd0c12b8f27247" formatted="false">"Rato virtual"</string>
-    <string name="text_98bb56f75aa477fa" formatted="false">"Os botões do mouse virtual seguem o ponteiro"</string>
+    <string name="text_f19f31f1b0abe41d" formatted="false">"Fixar o ponteiro do mouse virtual"</string>
+    <string name="text_0650ffea68a34cf3" formatted="false">"Fixar ponteiro"</string>
     <string name="text_537f1d58c460e682" formatted="false">"Mover o mouse virtual"</string>
     <string name="text_62c199f37bf95869" formatted="false">"A tela de privacidade remota foi desbloqueada usando o atalho local. Bloqueie-o novamente para restaurar a privacidade e desativar o desbloqueio de atalhos locais."</string>
     <string name="text_a569ce729c1d6e19" formatted="false">"A versão controlada é muito baixa, atualize para a versão mais recente."</string>
@@ -457,4 +458,20 @@
     <string name="text_ef7c68a91bd4bc86" formatted="false">"Proxy de rede"</string>
     <string name="text_22a891b6471e965c" formatted="false">"Verifique o proxy e as credenciais."</string>
     <string name="text_b8d7c9534d54bf8d" formatted="false">"Não foi possível obter um endereço de retransmissão pelo proxy"</string>
+    <string name="text_2a59deab3344bfe0" formatted="false">"Compartilhar microfone"</string>
+    <string name="text_95be7e209c430dbd" formatted="false">"Parar de compartilhar o microfone"</string>
+    <string name="text_ee9ebe523d4205f8" formatted="false">"Conectando…"</string>
+    <string name="text_989c8ef2b1af367b" formatted="false">"Outra sessão já está compartilhando um microfone. Tente novamente mais tarde."</string>
+    <string name="text_30e6acee013bae58" formatted="false">"O microfone virtual do computador remoto está indisponível. Verifique os dispositivos de áudio nele e tente novamente."</string>
+    <string name="text_a4348376c4aaa42e" formatted="false">"Não foi possível usar este microfone. Verifique a entrada padrão e a permissão do microfone neste computador."</string>
+    <string name="text_151d2bfd6318f62f" formatted="false">"Não foi possível conectar o microfone. Clique para tentar de novo."</string>
+    <string name="text_2391171042ac2f97" formatted="false">"Bloqueia quando todos os dispositivos de controle se desconectam"</string>
+    <string name="text_563e96f5c3806409" formatted="false">"Bloquear e desconectar"</string>
+    <string name="text_cb448b26e6e4220f" formatted="false">"Outros dispositivos estão controlando este equipamento"</string>
+    <string name="text_03a6c091cc4ad892" formatted="false">"Solicitando o bloqueio da tela…"</string>
+    <string name="text_e0b8bcd2c9b2d98d" formatted="false">"Não foi possível confirmar o bloqueio. A conexão continua ativa."</string>
+    <string name="text_7ed8f91d833e03eb" formatted="false">"Forçar conexão do relé"</string>
+    <string name="text_46fb6889281c6f75" formatted="false">"Controlador"</string>
+    <string name="text_19e8822a72232927" formatted="false">"Host"</string>
+    <string name="text_1a18594eba52255c" formatted="false">"Método de Captura"</string>
 </resources>

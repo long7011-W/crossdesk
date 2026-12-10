@@ -14,6 +14,7 @@
 
 #include "SimpleIni.h"
 #include "autostart.h"
+#include "common/filesystem_utf8.h"
 #include "platform/autostart_backend.h"
 #include "rd_log.h"
 #include <minirtc.h>
@@ -80,11 +81,6 @@ std::optional<ConfigCenter::VIDEO_ENCODE_FORMAT> VideoFormatFromSetting(long val
   }
 }
 
-bool IsValidTurnModeValue(long value) {
-  return value >= static_cast<long>(ConfigCenter::TURN_MODE::DISABLED) &&
-         value <= static_cast<long>(ConfigCenter::TURN_MODE::FORCE_TCP);
-}
-
 bool ValidStreamWindowSize(std::int64_t width, std::int64_t height) {
   return width >= 640 && height >= 360 && width <= 32768 && height <= 32768;
 }
@@ -118,7 +114,7 @@ int ReadStartingBitrate(const CSimpleIniA& ini, const char* section,
 
 }  // namespace
 
-ConfigCenter::ConfigCenter(const std::string& config_path, LoadMode mode)
+ConfigCenter::ConfigCenter(const std::filesystem::path& config_path, LoadMode mode)
     : config_path_(config_path), ini_(std::make_unique<IniStorage>()) {
   ini_->SetUnicode(true);
   Load(mode);
@@ -216,7 +212,7 @@ int ConfigCenter::Load(LoadMode mode) {
   if (turn_mode_value != nullptr && strlen(turn_mode_value) > 0) {
     const long parsed_turn_mode = ini_->GetLongValue(
         section_, "turn_mode", static_cast<long>(turn_mode_));
-    if (IsValidTurnModeValue(parsed_turn_mode)) {
+    if (MiniRtcIsValidTurnMode(parsed_turn_mode)) {
       turn_mode_ = static_cast<TURN_MODE>(parsed_turn_mode);
     } else {
       LOG_WARN("Invalid TURN mode [{}], using auto UDP/TCP",
@@ -269,7 +265,7 @@ int ConfigCenter::Load(LoadMode mode) {
     proxy_ = ReadProxy(*ini_, section_);
 #ifdef _WIN32
     if (const char* sealed = ini_->GetValue(section_, "network_proxy_sealed", nullptr)) {
-      if (!ImportProxyCredential(proxy_, std::filesystem::u8path(config_path_).parent_path(), sealed))
+      if (!ImportProxyCredential(proxy_, config_path_.parent_path(), sealed))
         return -1;
       ini_->Delete(section_, "network_proxy_sealed");
       persist_config_migration = true;
@@ -383,7 +379,7 @@ int ConfigCenter::Load(LoadMode mode) {
 }
 
 namespace {
-int CommitIniFile(const CSimpleIniA& ini, const std::string& path, bool warn_only) {
+int CommitIniFile(const CSimpleIniA& ini, const std::filesystem::path& path, bool warn_only) {
   // Write beside the destination and rename only after a complete save. A
   // failed write must not truncate the last usable configuration.
   const auto log_failure = [warn_only](const std::string& message) {
@@ -391,12 +387,13 @@ int CommitIniFile(const CSimpleIniA& ini, const std::string& path, bool warn_onl
     else LOG_ERROR("{}", message);
   };
   static std::atomic<unsigned long> sequence{0};
-  const std::string temporary = path + ".tmp-" +
+  auto temporary = path;
+  temporary += ".tmp-" +
       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) +
       "-" + std::to_string(sequence++);
   std::error_code error;
   if (ini.SaveFile(temporary.c_str()) < 0) {
-    log_failure("Failed to write configuration: " + path);
+    log_failure("Failed to write configuration: " + PathToUtf8(path));
     std::filesystem::remove(temporary, error);
     return -1;
   }
@@ -411,7 +408,7 @@ int CommitIniFile(const CSimpleIniA& ini, const std::string& path, bool warn_onl
   }
   std::filesystem::rename(temporary, path, error);
   if (!error) return 0;
-  log_failure("Failed to replace configuration " + path + ": " + error.message());
+  log_failure("Failed to replace configuration " + PathToUtf8(path) + ": " + error.message());
   std::filesystem::remove(temporary, error);
   return -1;
 }
@@ -520,7 +517,7 @@ std::string ConfigCenter::ExportSharedHostConfig(std::optional<bool> ip_only,
 #ifdef _WIN32
   if (!proxy.credential.empty())
     host.SetValue(section_, "network_proxy_sealed",
-        ExportProxyCredential(proxy, std::filesystem::u8path(config_path_).parent_path()).c_str());
+        ExportProxyCredential(proxy, config_path_.parent_path()).c_str());
 #endif
   host.SetValue(section_, "signal_server_host", signal_server_host_.c_str());
   host.SetLongValue(section_, "signal_server_port", signal_server_port_);
@@ -581,12 +578,12 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
   const bool trusted = host.GetBoolValue(section_, "trusted_devices_only", false);
   const bool lock = host.GetBoolValue(section_, "lock_on_disconnect", lock_on_disconnect_.load());
   MiniRtcSignalServerAddress address{};
-  if (!IsValidTurnModeValue(turn) || !format ||
+  if (!MiniRtcIsValidTurnMode(turn) || !format ||
       (self_hosted && (port < 1 || port > 65535 ||
        MiniRtcParseSignalServerAddress(server.data(), server.size(), &address) != 0))) return -1;
 #ifdef _WIN32
   const auto old_proxy = GetProxySettings();
-  const auto directory = std::filesystem::u8path(config_path_).parent_path();
+  const auto directory = config_path_.parent_path();
   if (!ImportProxyCredential(proxy, directory, host.GetValue(section_, "network_proxy_sealed", ""))) return -1;
 #endif
   if (StoreValues({{"enable_ip_direct", enable_ip ? "true" : "false"},
@@ -703,7 +700,7 @@ int ConfigCenter::SetVideoEncodeFormat(VIDEO_ENCODE_FORMAT format) {
 }
 
 int ConfigCenter::SetTurnMode(TURN_MODE mode) {
-  if (!IsValidTurnModeValue(static_cast<long>(mode))) return -1;
+  if (!MiniRtcIsValidTurnMode(static_cast<long>(mode))) return -1;
   if (StoreValues({{"turn_mode", std::to_string(static_cast<int>(mode))},
                    {"enable_turn", mode == TURN_MODE::DISABLED ? "false" : "true"}}) != 0) return -1;
   turn_mode_ = mode;
@@ -711,12 +708,10 @@ int ConfigCenter::SetTurnMode(TURN_MODE mode) {
 }
 
 int ConfigCenter::SetForceRelay(bool force_relay) {
-  if (!force_relay) {
-    return SetTurnMode(TURN_MODE::AUTO_UDP_TCP);
-  }
-  // Use TURN/UDP by default, preserving an explicitly configured TCP relay.
-  return SetTurnMode(turn_mode_ == TURN_MODE::FORCE_TCP ? TURN_MODE::FORCE_TCP
-                                                     : TURN_MODE::FORCE_UDP);
+  // Other settings share this save path. Keep an explicit transport or disabled TURN
+  // when the user leaves the checkbox in its current state.
+  if (force_relay == IsForceRelay()) return 0;
+  return SetTurnMode(force_relay ? TURN_MODE::FORCE_UDP_TCP : TURN_MODE::AUTO_UDP_TCP);
 }
 
 std::optional<std::string> ConfigCenter::NormalizeSignalingProxy(const std::string& proxy) {
@@ -736,7 +731,7 @@ ProxySettings ConfigCenter::GetProxySettings() const {
   return proxy_;
 }
 bool ConfigCenter::GetProxyPassword(const ProxySettings& p, std::string& password) const {
-  return LoadProxyPassword(p, std::filesystem::u8path(config_path_).parent_path(), password);
+  return LoadProxyPassword(p, config_path_.parent_path(), password);
 }
 HttpProxyRoute ConfigCenter::GetUpdateProxy() const {
   const auto p = GetProxySettings();
@@ -752,7 +747,7 @@ HttpProxyRoute ConfigCenter::GetUpdateProxy() const {
 
 int ConfigCenter::SetProxySettings(ProxySettings p, const std::optional<std::string>& password) {
   const auto old = GetProxySettings();
-  const auto dir = std::filesystem::u8path(config_path_).parent_path();
+  const auto dir = config_path_.parent_path();
   if (password && !SaveProxyPassword(p, dir, *password)) return -1;
   if (!ValidProxySettings(p)) return -1;
   if (p == old) return 0;
@@ -774,7 +769,7 @@ bool ConfigCenter::RestoreProxyFromHostConfig(const std::string& snapshot) {
   if (host.LoadData(snapshot.data(), snapshot.size()) < 0 ||
       host.GetLongValue(section_, "shared_identity_config_version", 0) != 1) return false;
   const auto proxy = ReadProxy(host, section_);
-  const auto directory = std::filesystem::u8path(config_path_).parent_path();
+  const auto directory = config_path_.parent_path();
   return ImportProxyCredential(proxy, directory, host.GetValue(section_, "network_proxy_sealed", "")) &&
          SetProxySettings(proxy) == 0;
 }
@@ -1219,7 +1214,7 @@ bool ConfigCenter::IsReceiverPaddingProbingDisabled() const {
 }
 
 bool ConfigCenter::IsForceRelay() const {
-  return turn_mode_ == TURN_MODE::FORCE_UDP || turn_mode_ == TURN_MODE::FORCE_TCP;
+  return MiniRtcIsRelayOnly(static_cast<MiniRtcTurnMode>(turn_mode_));
 }
 
 bool ConfigCenter::IsEnableSrtp() const { return true; }

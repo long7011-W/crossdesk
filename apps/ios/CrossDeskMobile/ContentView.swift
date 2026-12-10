@@ -754,7 +754,7 @@ private struct RecentConnectionCard: View {
         case .ios:
             return [Color(red: 0.08, green: 0.43, blue: 0.40),
                     Color(red: 0.12, green: 0.51, blue: 0.47)]
-        case .unknown:
+        case .unknown, .android, .harmonyos:
             return [Color(red: 0.35, green: 0.40, blue: 0.46),
                     Color(red: 0.45, green: 0.49, blue: 0.55)]
         }
@@ -1169,7 +1169,7 @@ private struct ServerSettingsView: View {
                 }
                 .pickerStyle(.segmented)
             }
-            Toggle(NSLocalizedString("虚拟鼠标按键跟随指针", comment: ""), isOn: profile.mouseBarFollowsPointer)
+            Toggle(NSLocalizedString("固定虚拟鼠标指针", comment: ""), isOn: profile.fixedMousePointer)
         }
         let panTitle = NSLocalizedString("光标贴边时画面行为", comment: "")
         let panHelp = NSLocalizedString("双指滚动远程页面。放大后可用三指拖动画面。", comment: "")
@@ -1224,6 +1224,8 @@ private struct ServerSettingsView: View {
             Toggle(NSLocalizedString("切换应用时进入画中画", comment: ""), isOn: $pictureInPicture.automaticStartEnabled)
         }
         Section {
+            Toggle(NSLocalizedString("强制中继连接", comment: ""), isOn: $session.forceRelay)
+                .disabled(session.isConnecting || session.isConnected)
             DisclosureGroup(isExpanded: $serverConfigurationExpanded) {
                 Toggle(NSLocalizedString("使用自定义服务器", comment: ""), isOn: $usesCustomServer)
                 if usesCustomServer {
