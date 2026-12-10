@@ -225,17 +225,21 @@ publishing a version-tag release.
 The workflow builds with the minimum supported Xmake version (3.1.1) and retains
 the pinned Xcode/SDK, dependency cache, native input validation, unsigned arm64
 Release build, and app-bundle verification. Unit tests run locally as needed.
-It uploads
-`crossdesk-ios-arm64-unsigned-v<version>-<date>.zip`,
-including the app, source metadata, third-party source catalog, rights notice
-and any generated dSYM. For combined `v*` releases, the ZIP uses the same version,
+
+- `crossdesk-ios-arm64-unsigned-v<version>-<date>.ipa` contains the verified app
+  in `Payload/CrossDeskMobile.app`. Sign it with your own development identity
+  and a provisioning profile for your device before installing it.
+- `crossdesk-ios-arm64-unsigned-v<version>-<date>.zip` contains the same app,
+  source metadata, third-party source catalog, rights notice and debug symbols.
+
+For combined `v*` releases, both files use the same version,
 date and optional hotfix suffix as the desktop packages, and the app's
 `MARKETING_VERSION` is set to the tag's numeric version during the build.
 Branch builds and independent `ios-v*` releases use the iOS target's
 `MARKETING_VERSION`. Dated tags provide the build date; otherwise the date uses
 the Asia/Shanghai timezone.
-The main workflow collects this same ZIP for GitHub Releases and the download
-server. Standalone `Build iOS` runs only upload the build artifact.
+The main workflow publishes both files to GitHub Releases and uploads the ZIP
+to the download server. Standalone `Build iOS` runs upload the build artifact.
 
 For an independent release, use the
 [`Release Mobile`](../../.github/workflows/release-mobile.yml) workflow. Desktop,
@@ -250,9 +254,9 @@ git tag ios-v1.7.6-20261112
 git push origin ios-v1.7.6-20261112
 ```
 
-The tag starts only the iOS build and publishes its unsigned ZIP to a dedicated
-GitHub Release and the existing download server. The tag version must match the
-iOS target, and its date must be valid. To retry a release, run `Release Mobile`
+The tag starts the iOS build, publishes the IPA and ZIP to a dedicated
+GitHub Release and uploads the ZIP to the download server. The tag version must
+match the iOS target, and its date must be valid. To retry a release, run `Release Mobile`
 manually and enter the existing tag in `source_tag`; it builds that tag's source
 even when the workflow is dispatched from a different branch. Source metadata
 records the iOS tag and exact application/MiniRTC commits.
@@ -566,12 +570,17 @@ When zoomed in, moving the pointer toward a screen edge pans the video in
 relative and absolute modes, including with an external mouse or a held virtual
 mouse button. At 1×, the video stays in place as the pointer moves, including
 at the edges. Two-finger swipes scroll the remote app at any zoom level.
-Drag with three fingers to pan manually while controlling a device.
-In automatic pan mode, opening the keyboard reveals the last clicked or tapped
-desktop point if the keyboard covers it. Pinching while the keyboard is open
+Drag with three fingers to pan a zoomed picture manually.
+With the keyboard open at 1× in mouse mode, drag up or down with three fingers
+to see the desktop behind the keyboard, including in fixed-picture mode.
+Closing the keyboard centers the fitted picture again.
+In automatic pan mode, the keyboard leaves space for a line of text around
+the last clicked or tapped point. If there has been no tap at 1×, it reveals the
+bottom row. Native touch uses the same automatic adjustment for the system
+keyboard because finger gestures control the remote app. Pinching while the keyboard is open
 keeps the gesture under the fingers, then reveals the input row again at the
 new zoom level. Closing the keyboard removes this temporary lift from the
-zoomed view. A manual pan keeps the chosen position.
+zoomed view. A manual pan while zoomed in keeps the chosen position.
 When zoomed in with the keyboard open, move the cursor toward the top of the
 keyboard toolbar to bring the desktop underneath it into view. This also works
 while dragging with a virtual mouse button held.
@@ -584,12 +593,12 @@ restores the centered view.
 ## Touch controls and device validation
 
 By default, the 140 × 68 pt virtual mouse appears in the lower-right corner when the first
-remote frame arrives. Drag its top strip to reposition the panel. Enable **Virtual mouse buttons follow the pointer**
-in Mouse control to move the pointer and panel together when dragging the strip. In relative mode, tapping the remote view clicks at the arrow tip.
+remote frame arrives. Drag its top strip to reposition the panel. In relative mode, tapping the remote view clicks at the arrow tip.
 A two-finger tap right-clicks at the current pointer in relative mode, or at the
-center of the tap in absolute mode. In absolute mode, a one-finger tap clicks at the touched location. The virtual
-left button always clicks at the arrow tip. The right button right-clicks there. With button following and automatic panning enabled,
-the zoomed-in desktop pans at the screen edges to keep the buttons within reach.
+center of the tap in absolute mode. In absolute mode, a one-finger tap clicks at the touched location.
+Hold one finger still and lift to right-click there. To drag, hold and then move the finger before lifting. The virtual
+left button always clicks at the arrow tip. The right button right-clicks there. Enable **Pin the virtual mouse pointer** in Mouse control to place the buttons toward the lower right with space beneath them. The desktop opens centered, and the arrow points at the desktop just above the panel near its left edge.
+Drag the desktop with one finger to bring the target under the arrow.
 Settings and the floating menu share the virtual mouse visibility preference.
 The app remembers your choice across connections and restarts. Showing the bar
 again in the same session restores its position. The bar overlays

@@ -235,7 +235,8 @@ final class LocalizationKeys {
         IDS.put("网络状态", R.string.text_872428a7210d5e0c);
         IDS.put("自定义", R.string.text_4eafa9e925b30bcd);
         IDS.put("虚拟鼠标", R.string.text_dffd0c12b8f27247);
-        IDS.put("虚拟鼠标按键跟随指针", R.string.text_98bb56f75aa477fa);
+        IDS.put("固定虚拟鼠标指针", R.string.text_f19f31f1b0abe41d);
+        IDS.put("固定指针", R.string.text_0650ffea68a34cf3);
         IDS.put("拖动虚拟鼠标", R.string.text_537f1d58c460e682);
         IDS.put("被控端已通过组合键解除隐私屏。点击“锁定”将重新开启隐私屏，并禁止本机使用组合键解锁。", R.string.text_62c199f37bf95869);
         IDS.put("被控端版本过低，请升级到最新版本。", R.string.text_a569ce729c1d6e19);
@@ -463,6 +464,22 @@ final class LocalizationKeys {
         IDS.put("网络代理", R.string.text_ef7c68a91bd4bc86);
         IDS.put("请检查代理地址和账号设置。", R.string.text_22a891b6471e965c);
         IDS.put("无法通过代理取得中继地址", R.string.text_b8d7c9534d54bf8d);
+        IDS.put("共享麦克风", R.string.text_2a59deab3344bfe0);
+        IDS.put("停止共享麦克风", R.string.text_95be7e209c430dbd);
+        IDS.put("连接中…", R.string.text_ee9ebe523d4205f8);
+        IDS.put("另一会话正在共享麦克风，请稍后重试", R.string.text_989c8ef2b1af367b);
+        IDS.put("被控电脑的虚拟麦克风不可用。请检查该电脑的音频设备后重试。", R.string.text_30e6acee013bae58);
+        IDS.put("无法使用本机麦克风。请检查默认输入设备和麦克风权限。", R.string.text_a4348376c4aaa42e);
+        IDS.put("麦克风连接失败，点击重试", R.string.text_151d2bfd6318f62f);
+        IDS.put("所有控制端断开后锁屏", R.string.text_2391171042ac2f97);
+        IDS.put("锁屏并断开", R.string.text_563e96f5c3806409);
+        IDS.put("其他控制端正在使用此设备", R.string.text_cb448b26e6e4220f);
+        IDS.put("正在请求锁屏…", R.string.text_03a6c091cc4ad892);
+        IDS.put("未能确认锁屏，连接已保留。", R.string.text_e0b8bcd2c9b2d98d);
+        IDS.put("强制中继连接", R.string.text_7ed8f91d833e03eb);
+        IDS.put("控制端", R.string.text_46fb6889281c6f75);
+        IDS.put("被控端", R.string.text_19e8822a72232927);
+        IDS.put("采集方式", R.string.text_1a18594eba52255c);
     }
     private LocalizationKeys() {}
 }

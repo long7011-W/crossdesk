@@ -26,9 +26,11 @@
 #include <preview_subscription.h>
 #include <stream_names.h>
 #include "display_info.h"
+#include "keyboard_layout_mode.h"
 #include "features/gallery/preview_resolution.h"
 #include "features/input/macos_modifier_swap.h"
 #include "features/input/scroll_accumulator.h"
+#include "runtime/disconnect_lock_policy.h"
 #include "runtime/display_resolution_state.h"
 #include "runtime/display_window_frames.h"
 #include "runtime/legacy_display_input.h"
@@ -192,8 +194,16 @@ struct RemoteSession {
   bool CanPromptForSessionUnlock() const {
     return remember_password_ && stream_window_open_ && !view_only_ && !wall_managed_ && !closing_;
   }
-  char remote_password_[7] = "";
+  char remote_password_[10] = "";
+  bool used_temporary_password_ = false;
   ConnectionAuthState connection_auth_;
+  // Owned by the UI thread. The immutable attempt ID also identifies its peer on retry.
+  uint64_t join_attempt_ = 0;
+  bool polling_join_ = false;
+  bool join_handed_off_ = false;
+  const char* join_error_ = nullptr;
+  std::chrono::steady_clock::time_point join_started_{};
+
   // Written by the decode callback thread and consumed by the UI thread.
   std::mutex video_frame_mutex_;
   std::shared_ptr<std::vector<unsigned char>> front_frame_;
@@ -232,25 +242,33 @@ struct RemoteSession {
   std::mutex remote_version_mutex_;
   MacosModifierSwap modifier_swap_;  // Protected by remote_version_mutex_.
   bool remote_host_info_received_ = false;
+  std::optional<bool> lock_on_disconnect_;
+  bool other_controllers_connected_ = false;
+  DisconnectLockRequest disconnect_lock_request_;
   bool display_windows_reported_ = false;
   bool wayland_share_ended_ = false;
   std::atomic<bool> relative_mouse_supported_{false};
   std::atomic<bool> precise_wheel_supported_{false};
-  std::atomic<bool> layout_text_supported_{false};
+  std::atomic<KeyboardLayoutMode> keyboard_layout_mode_{KeyboardLayoutMode::Physical};
   std::string remote_app_version_;
   HostPlatform remote_platform_ = HostPlatform::Unknown;
+  std::optional<bool> remote_service_available_;
   // Retain history metadata after disconnect resets the live capabilities.
   HostPlatform recent_platform_ = HostPlatform::Unknown;
   bool remote_update_dismissed_ = false;
-  bool remote_service_status_received_ = false;
   std::mutex video_settings_mutex_;
   ConfirmedVideoFrameRate confirmed_frame_rate_;
   // Requested and confirmed settings for this remote session only.
-  VideoSettings video_settings_{2, 60, 1};
+  static constexpr VideoSettings kDefaultVideoSettings{2, 60, 1};
+  VideoSettings video_settings_ = kDefaultVideoSettings;
+  // The initial capability negotiation is automatic. Only later requests
+  // come from the user's video settings menu.
+  uint32_t initial_video_settings_request_ = 0;
   bool video_settings_supported_ = false;
-  VideoSettings applied_video_settings_{2, 60, 1, 0, false};
+  VideoSettings applied_video_settings_ = kDefaultVideoSettings;
   bool video_settings_pending_ = false;
   bool video_settings_failed_ = false;
+  bool video_settings_save_failed_ = false;
   uint64_t video_settings_request_tick_ = 0;
   std::mutex privacy_status_mutex_;
   PrivacyStatus privacy_status_{};
@@ -261,8 +279,6 @@ struct RemoteSession {
   uint64_t privacy_command_tick_ = 0;
   uint32_t privacy_request_revision_ = 0;
   uint64_t privacy_status_tick_ = 0;
-  bool remote_service_available_ = false;
-  std::string remote_interactive_stage_;
   std::vector<DisplayInfo> display_info_list_;
   std::mutex display_resolution_mutex_;
   DisplayResolutionState display_resolution_;

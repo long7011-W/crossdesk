@@ -38,21 +38,20 @@
 #endif
 
 namespace crossdesk {
-namespace {
 
+HostPlatform GuiRuntime::ClientPlatform() {
 #if defined(_WIN32)
-constexpr HostPlatform kClientPlatform = HostPlatform::Windows;
+  return HostPlatform::Windows;
 #elif defined(__APPLE__)
-constexpr HostPlatform kClientPlatform = HostPlatform::MacOS;
+  return HostPlatform::MacOS;
 #elif defined(__OHOS__)
-constexpr HostPlatform kClientPlatform = HostPlatform::HarmonyOS;
-#elif (defined(__linux__) && !defined(__OHOS__))
-constexpr HostPlatform kClientPlatform = HostPlatform::Linux;
+  return HostPlatform::HarmonyOS;
+#elif defined(__linux__)
+  return HostPlatform::Linux;
 #else
-constexpr HostPlatform kClientPlatform = HostPlatform::Unknown;
+  return HostPlatform::Unknown;
 #endif
-
-}  // namespace
+}
 
 std::string PeerEventHandler::ConnectionKey(const char* id, size_t size) const {
   if (auto session = direct_.lock()) return session->key;
@@ -107,7 +106,7 @@ void PeerEventHandler::SendClientInfo(MiniRtcPeerPtr* peer,
 
   const nlohmann::json message = {{"type", "client_info"},
                                   {"version", CROSSDESK_VERSION},
-                                  {"platform", HostPlatformName(kClientPlatform)}};
+                                  {"platform", HostPlatformName(GuiRuntime::ClientPlatform())}};
   const std::string payload = message.dump();
   if (PeerSendSignalMessage(peer, payload.data(), payload.size()) != 0) {
     LOG_WARN("Failed to report client information");
@@ -140,6 +139,63 @@ int PeerEventHandler::OnSignalExchange(MiniRtcSignalExchangeStage stage, const c
   }
 }
 
+void GuiRuntime::ReceiveCloudInvite(const nlohmann::json& message) {
+  auto& state = cloud_invite_;
+  std::lock_guard lock(state.mutex);
+  if (message.value("user_id", "") != state.device) return;
+  const auto action = message.value("action", "");
+  const auto id = message.value("invite_id", "");
+  if (action == "usage") {
+    const auto uses = message.find("remaining_uses");
+    if (!id.empty() && id == state.active.id && uses != message.end() &&
+        uses->is_number_integer() && *uses > 0 && *uses < state.active.remaining_uses)
+      state.active.remaining_uses = uses->get<int>();
+    return;
+  }
+  if (action == "used") {
+    if (id == state.active.id) state.active = {};
+    return;
+  }
+  if (state.request.empty() || action != state.action ||
+      message.value("request_id", "") != state.request) return;
+  state.request.clear();
+  if (message.value("status", "") != "success") {
+    state.error = action != "status";
+    return;
+  }
+  if (action != "issue" && id.empty()) {
+    state.active = {};
+    return;
+  }
+  const auto mode = message.value("mode", "");
+  const bool reusable = mode == "timed" || mode == "five" || mode == "ten";
+  const auto remaining = message.find("expires_in");
+  const bool valid_time = remaining != message.end() && remaining->is_number_integer() &&
+      *remaining > 0 && *remaining <= TemporaryPassword::max_minutes * 60;
+  const int seconds = valid_time ? remaining->get<int>() : 0;
+  std::string code;
+  if (action == "issue")
+    code = TemporaryPassword::Normalize(message.value("code", ""));
+  else if (id == state.active.id)
+    code = state.active.code;
+  int uses = mode == "once" ? 1 : TemporaryPassword::unlimited;
+  if (mode == "limited") {
+    const auto count = message.find("remaining_uses");
+    uses = count != message.end() && count->is_number_integer() &&
+           *count >= 1 && *count <= TemporaryPassword::max_uses ? count->get<int>() : 0;
+  }
+  if (id.empty() || id.size() > 128 || !valid_time || !TemporaryPassword::ValidUses(uses) ||
+      (!reusable && mode != "once" && mode != "limited") ||
+      (action == "issue" && code.empty())) {
+    state.active = {};
+    state.error = action == "issue";
+    return;
+  }
+  const auto ttl = std::chrono::seconds(seconds);
+  state.active = {id, std::move(code), state.sent + ttl, state.wall_sent + ttl, uses};
+  state.confirmed = true;
+}
+
 void PeerEventHandler::OnSignalMessage(const char* message, size_t size,
                                        void* user_data) {
   auto* handler = static_cast<PeerEventHandler*>(user_data);
@@ -159,19 +215,32 @@ void PeerEventHandler::OnSignalMessage(const char* message, size_t size,
 #ifdef _WIN32
   if (runtime->unattended_host_ && runtime->local_host_ &&
       (type == "presence" || type == "presence_update" ||
-       type == "announcements" || type == "announcements_changed"))
+       type == "announcements" || type == "announcements_changed" ||
+       (type == "device_invite" && handler->viewer_target_.empty())))
     runtime->local_host_->Send({{"op", "signal"}, {"message", s}});
 #endif
+  if (type == "device_invite") {
+    if (handler->viewer_target_.empty()) {
+      try {
+        runtime->ReceiveCloudInvite(j);
+      } catch (const nlohmann::json::exception&) {
+        LOG_WARN("Ignoring malformed temporary password response");
+      }
+    }
+    return;
+  }
   if (type == "join_delivery") {
     const auto props = runtime->FindRemoteSession(j.value("transmission_id", ""));
-    if (props && !props->closing_) props->connection_auth_.Delivery(j.value("status", "") == "received");
+    if (props && props->peer_events_.get() == handler && !props->closing_)
+      props->connection_auth_.Delivery(j.value("status", "") == "received");
     return;
   }
   if (type == "user_join_transmission" && j.contains("status") &&
       j["status"] == "failed" && j.contains("transmission_id") &&
       j["transmission_id"].is_string()) {
     const auto props = runtime->FindRemoteSession(j["transmission_id"].get<std::string>());
-    if (props && !props->closing_) props->connection_auth_.Rejected(j);
+    if (props && props->peer_events_.get() == handler && !props->closing_)
+      props->connection_auth_.Rejected(j);
   } else if (type == "announcements_changed") {
     runtime->announcements_.Refresh(j.contains("reset_pages") && j["reset_pages"] == true);
   } else if (type == "announcements") {
@@ -268,7 +337,7 @@ void PeerEventHandler::OnSignalStatus(MiniRtcSignalStatus status, const char* us
   if (runtime->config_center_->IsIpDirectOnly()) return;
 
   std::string client_id(user_id, user_id_size);
-  if (client_id == runtime->client_id_) {
+  if (handler->viewer_target_.empty() && client_id == runtime->client_id_) {
     runtime->announcements_.SetConnected(status == MiniRtcSignalStatus::MiniRtcSignalConnected);
     runtime->signal_status_ = status;
     runtime->device_presence_cache_.SetSignalConnected(
@@ -281,6 +350,7 @@ void PeerEventHandler::OnSignalStatus(MiniRtcSignalStatus status, const char* us
               handler->server_endpoint_, client_id))
         LOG_ERROR("Could not persist the authenticated legacy server binding");
       runtime->signal_connected_ = true;
+      runtime->refresh_cloud_invite_ = true;
       runtime->need_to_send_recent_connections_ = true;
       LOG_INFO("Connected to signal server");
       SendClientInfo(runtime->peer_, client_id);
@@ -311,13 +381,9 @@ void PeerEventHandler::OnSignalStatus(MiniRtcSignalStatus status, const char* us
       runtime->signal_connected_ = false;
     }
   } else {
-    if (client_id.rfind("C-", 0) != 0) {
-      return;
-    }
-
-    std::string remote_id(client_id.begin() + 2, client_id.end());
-    auto props = runtime->FindRemoteSession(remote_id);
-    if (!props) return;
+    if (handler->viewer_target_.empty()) return;
+    auto props = runtime->FindRemoteSession(handler->viewer_target_);
+    if (!props || props->closing_ || props->peer_events_.get() != handler) return;
     props->signal_status_ = status;
     if (MiniRtcSignalStatus::MiniRtcSignalConnecting == status) {
       props->signal_connected_ = false;
@@ -368,18 +434,22 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
                             status == MiniRtcConnectionProxyRelayUnavailable ||
                             status == MiniRtcConnectionStatus::MiniRtcConnectionFailed ||
                             status == MiniRtcConnectionStatus::MiniRtcConnectionClosed;
-  if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected)
-    runtime->transfers_.Connected(handler, remote_id);
-  else if (disconnected)
-    runtime->transfers_.Cancel(handler, remote_id);
+
   std::shared_ptr<GuiRuntime::RemoteSession> props;
   {
     std::shared_lock lock(runtime->remote_sessions_mutex_);
     auto it = runtime->remote_sessions_.find(remote_id);
-    if (it != runtime->remote_sessions_.end()) {
+    if (it != runtime->remote_sessions_.end() && it->second->peer_events_.get() == handler) {
       props = it->second;
     }
   }
+
+  if (!handler->viewer_target_.empty() &&
+      (handler->viewer_target_ != remote_id || !props || props->closing_)) return;
+  if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected)
+    runtime->transfers_.Connected(handler, remote_id);
+  else if (disconnected)
+    runtime->transfers_.Cancel(handler, remote_id);
 
   if (!handler->IsDirect() && !disconnected && runtime->config_center_->IsIpDirectOnly()) return;
   if (!props) {
@@ -446,7 +516,7 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
 
         // The first HostInfo can arrive before the host is ready to accept it.
         const auto msg = runtime->BuildHostInformation(true,
-            runtime->remote_resolutions_.Get(props->device_preference_key_));
+            runtime->remote_display_settings_.GetResolutions(props->device_preference_key_)).dump();
         const int ret = MiniRtcSendReliableDataFrame(
             props->peer_, msg.data(), msg.size(), runtime->control_data_label_.c_str());
         if (ret != 0) {
@@ -467,12 +537,15 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
         {
           std::lock_guard lock(props->remote_version_mutex_);
           props->remote_host_info_received_ = false;
+          props->lock_on_disconnect_.reset();
+          props->other_controllers_connected_ = false;
+          props->disconnect_lock_request_ = {};
           props->display_windows_reported_ = false;
           props->display_info_list_.clear();
           props->wayland_share_ended_ = false;
           props->relative_mouse_supported_ = false;
           props->precise_wheel_supported_ = false;
-          props->layout_text_supported_ = false;
+          props->keyboard_layout_mode_ = KeyboardLayoutMode::Physical;
           props->remote_app_version_.clear();
           props->remote_platform_ = HostPlatform::Unknown;
           props->modifier_swap_ = {};
@@ -506,7 +579,11 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
           props->microphone_reply_.reset();
         }
         handler->ClipboardText().Forget(remote_id);
-        props->clipboard_focused_ = false;
+        {
+          // Serialize revocation with the UI's connected-state check and focus restore.
+          std::unique_lock lock(runtime->remote_sessions_mutex_);
+          props->clipboard_focused_ = false;
+        }
         runtime->ResetRemoteServiceStatus(*props);
         {
           std::lock_guard lock(props->video_settings_mutex_);
@@ -709,6 +786,8 @@ void PeerEventHandler::OnNetStatusReport(
 
   std::string remote_id = handler->ConnectionKey(user_id, user_id_size);
   auto props = runtime->FindRemoteSession(remote_id);
+  if (!handler->viewer_target_.empty() &&
+      (!props || props->closing_ || props->peer_events_.get() != handler)) return;
   if (!props) {
     bool report_codecs = false;
     {
@@ -721,6 +800,8 @@ void PeerEventHandler::OnNetStatusReport(
     if (net_traffic_stats && report_codecs) {
       RemoteAction action{};
       action.type = ControlType::video_codec_status;
+      std::snprintf(action.vcs.capture_method, sizeof(action.vcs.capture_method), "%s",
+                    runtime->devices_.CaptureMethod());
       std::snprintf(action.vcs.encoder, sizeof(action.vcs.encoder), "%.*s",
                     static_cast<int>(sizeof(net_traffic_stats->video_encoder)),
                     net_traffic_stats->video_encoder);
@@ -749,10 +830,10 @@ void PeerEventHandler::OnNetStatusReport(
     props->net_traffic_stats_.Store(*net_traffic_stats);
   }
 }
-std::string GuiRuntime::BuildHostInformation(bool advertise_trust,
+nlohmann::json GuiRuntime::BuildHostInformation(bool advertise_trust,
     const std::vector<DisplayResolutionPreference>& preferences) {
   auto action = MakeHostInformation(GetHostName(), devices_.host_display_list(),
-      UserSessionFeaturesAvailable(), CROSSDESK_VERSION, kClientPlatform);
+      UserSessionFeaturesAvailable(), CROSSDESK_VERSION, ClientPlatform());
   action.display_resolutions = QueryHostDisplayResolutions();
   action.preferred_display_resolutions = preferences;
   action.i.supports_video_settings = true;
@@ -772,13 +853,14 @@ std::string GuiRuntime::BuildHostInformation(bool advertise_trust,
   action.i.supports_display_input = action.i.supports_display_windows;
   action.i.supports_separate_display_cursor = action.i.supports_display_windows;
   action.i.supports_relative_mouse = HostSupportsRelativeMouse();
-  action.i.supports_precise_wheel = kClientPlatform == HostPlatform::Windows;
+  action.i.supports_precise_wheel = ClientPlatform() == HostPlatform::Windows;
   action.i.supports_deskhub_preview = true;
   action.i.supports_deskhub_resolution = true;
   action.i.supports_deskhub_fps15 = true;
   action.i.supports_deskhub_bandwidth = true;
   action.i.supports_file_browser = UserSessionFeaturesAvailable();
   action.i.supports_chunked_clipboard_text = UserSessionFeaturesAvailable();
+  action.i.supports_clipboard_write_ack = UserSessionFeaturesAvailable();
 #ifndef __OHOS__
   action.i.supports_file_clipboard = UserSessionFeaturesAvailable();
   action.i.file_clipboard_version = action.i.supports_file_clipboard ? 2 : 0;
@@ -793,7 +875,7 @@ std::string GuiRuntime::BuildHostInformation(bool advertise_trust,
   // control router cannot carry it. Negotiate the Web route independently.
   information["host_info"]["supports_web_file_browser"] = UserSessionFeaturesAvailable();
   if (advertise_trust) information["device_trust_version"] = 1;
-  return information.dump();
+  return information;
 }
 
 void GuiRuntime::AnnounceHostCapabilities(const std::string& id) {
@@ -806,13 +888,11 @@ void GuiRuntime::AnnounceHostCapabilities(const std::string& id) {
     std::lock_guard lock(controller_trust_mutex_);
     const auto it = controller_trust_.find(id);
     if (it != controller_trust_.end() && it->second.locked_on_connect) {
-      auto info = nlohmann::json::parse(message);
 #ifdef _WIN32
-      info["windows_unlock_probe"] = true;
+      message["windows_unlock_probe"] = true;
 #else
-      info["linux_unlock_probe"] = true;
+      message["linux_unlock_probe"] = true;
 #endif
-      message = info.dump();
     }
   }
 #endif
@@ -835,7 +915,7 @@ void GuiRuntime::SyncMacKeyboardInput(const std::vector<std::string>& controller
         changed.push_back(id);
     }
   }
-  std::string message;
+  nlohmann::json message;
   for (const auto& id : changed) {
     if (!IsAuthorizedController(id)) continue;
     if (message.empty()) message = BuildHostInformation();
@@ -844,11 +924,21 @@ void GuiRuntime::SyncMacKeyboardInput(const std::vector<std::string>& controller
 }
 #endif
 
-void GuiRuntime::SendHostInformation(const std::string& id, std::string message) {
+void GuiRuntime::SendHostInformation(const std::string& id, nlohmann::json information) {
+  // Sample changing settings in send order, including when an older display
+  // enumeration completes after a settings change or a controller admission.
+  std::lock_guard publish(host_information_mutex_);
+#if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
+  // A mirrored frontend passes its metadata through the transport owner.
+  if (!managed_host_frontend_ || id.rfind("lan/", 0) == 0) {
+    std::shared_lock lock(connection_status_mutex_);
+    auto& host = information["host_info"];
+    host["lock_on_disconnect"] = config_center_->IsLockOnDisconnect();
+    if (HasOtherLockControllers()) host["other_controllers_connected"] = true;
+    else host.erase("other_controllers_connected");
+  }
+#endif
 #ifdef __APPLE__
-  // A connection callback and a local input-source change can publish concurrently.
-  // Keep the recorded keyboard mode in the same order as the reliable announcements.
-  std::lock_guard publish(mac_host_information_mutex_);
   bool key_events = false;
   {
     std::shared_lock lock(connection_status_mutex_);
@@ -858,12 +948,9 @@ void GuiRuntime::SendHostInformation(const std::string& id, std::string message)
   }
   // Desktop controllers use this bit to choose layout text or key events.
   // Mobile controllers also need it for text already committed by their IME.
-  if (key_events) {
-    auto info = nlohmann::json::parse(message);
-    info["host_info"]["supports_text_input"] = false;
-    message = info.dump();
-  }
+  if (key_events) information["host_info"]["supports_text_input"] = false;
 #endif
+  const auto message = information.dump();
   const int ret = SendControllerData(id, message.data(), message.size(), control_data_label_.c_str());
 #ifdef __APPLE__
   std::unique_lock lock(connection_status_mutex_);
