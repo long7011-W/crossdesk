@@ -28,6 +28,20 @@ jobs:
           git diff --exit-code 1f921a2339af64c7db1bb75a9a8d1ecb8e5a82de HEAD -- . ':!.github'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/download-artifact@v7
+        if: contains(github.event.head_commit.message, '[admin-only]')
+        with:
+          name: issue-514-d642-service-results
+          run-id: 48581728604
+          github-token: ${{ github.token }}
+          path: prior-service-proof
+      - name: Require completed service evidence for an admin-only rerun
+        if: contains(github.event.head_commit.message, '[admin-only]')
+        run: |
+          $proof = Get-Content prior-service-proof/service-fixed-results.json -Raw | ConvertFrom-Json
+          if (@($proof.PSObject.Properties).Count -ne 12 -or @($proof.PSObject.Properties | Where-Object { $_.Value -ne $true }).Count) {
+            throw 'Previous exact-candidate service verification must have passed'
+          }
+      - uses: actions/download-artifact@v7
         with:
           name: issue-514-dev-candidates
           run-id: 48573864840
@@ -38,6 +52,8 @@ jobs:
           path: D:\xmake_global\.xmake\packages
           key: Windows-514-d642-admin-${{ github.run_id }}
           restore-keys: |
+            Windows-514-d642-admin-
+            Windows-514-d642-service-
             Windows-xmake-deps-intel-
       - uses: ./.github/actions/ensure-xmake
         with:
@@ -57,7 +73,7 @@ jobs:
           if ($fixture.Count -ne 1) { throw 'Expected one native fixture' }
           & $fixture[0].FullName "$env:RUNNER_TEMP/native-514"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & .github/identity514/upgrade.ps1 -Candidate installed-candidate -NativeFixture "$env:RUNNER_TEMP/native-514"
+          & .github/identity514/upgrade.ps1 -Candidate installed-candidate -NativeFixture "$env:RUNNER_TEMP/native-514" -PortableExecutable $env:CROSSDESK_514_PORTABLE_EXECUTABLE
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v6
         if: always()
@@ -67,6 +83,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
   service:
+    if: ${{ !contains(github.event.head_commit.message, '[admin-only]') }}
     runs-on: windows-2022
     timeout-minutes: 40
     defaults:
@@ -93,6 +110,7 @@ jobs:
           path: D:\xmake_global\.xmake\packages
           key: Windows-514-d642-service-${{ github.run_id }}
           restore-keys: |
+            Windows-514-d642-service-
             Windows-514-service-
             Windows-xmake-deps-intel-
       - uses: ./.github/actions/ensure-xmake

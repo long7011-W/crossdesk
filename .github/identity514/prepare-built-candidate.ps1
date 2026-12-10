@@ -33,4 +33,10 @@ $destination=Join-Path $workspace ('apps/desktop/scripts/windows/'+$portable[0].
 if(Test-Path $destination){throw 'Preserve existing portable archive'}
 Copy-Item -LiteralPath $portable[0].FullName -Destination $destination
 if((Get-FileHash $portable[0].FullName).Hash -ne (Get-FileHash $destination).Hash){throw 'Portable archive changed during preparation'}
+$portableRoot=Join-Path $workspace 'portable-candidate'
+if(Test-Path $portableRoot){throw 'Preserve existing portable extraction directory'}
+Expand-Archive -LiteralPath $destination -DestinationPath $portableRoot
+$portableExe=@(Get-ChildItem -LiteralPath $portableRoot -Recurse -File -Filter crossdesk.exe)
+if($portableExe.Count -ne 1){throw 'Expected one exact portable client'}
+$env:CROSSDESK_514_PORTABLE_EXECUTABLE=$portableExe[0].FullName
 Write-Output 'Exact installed payload revision verified; unchanged installer and portable archive prepared'

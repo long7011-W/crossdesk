@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory)][string]$Candidate,[Parameter(Mandatory)][string]$NativeFixture)
+﻿param([Parameter(Mandatory)][string]$Candidate,[Parameter(Mandatory)][string]$NativeFixture,[string]$PortableExecutable='build/windows/x64/release/crossdesk.exe')
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:CROSSDESK_514_TEST -ne 'disposable-hosted-v1' -or $env:GITHUB_RUN_ID -notmatch '^\d+$') { throw 'Disposable hosted runner only' }
 $result = [ordered]@{candidate_built=$true;readonly_status=$false;admin_user_access=$false;portable_installed_scope=$false;system_scope=$false;installer_refused_before_replace=$false;installer_explicit_reuse=$false;machine_preserved=$false;user_preserved=$false;passed=$false}
@@ -36,7 +36,7 @@ try {
   Check514 ($status.server -eq 'a.example:443' -and $status.legacy_device -eq '123456789')
   $null = Cli514 $exe @('--identity-migration','status','--scope','user') 3
   $result.admin_user_access = $true
-  $portable = (Resolve-Path 'build/windows/x64/release/crossdesk.exe').Path
+  $portable = (Resolve-Path $PortableExecutable).Path
   $portableData = Join-Path (Split-Path $portable) 'data'
   Check514 (!(Test-Path $portableData))
   $null = Cli514 $portable @('--identity-migration','status','--scope','user')
