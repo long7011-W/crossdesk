@@ -1,0 +1,142 @@
+name: Issue 514 d642 exact candidate migration validation
+on:
+  push:
+    branches: [ci/514-d642-runtime]
+permissions:
+  contents: read
+  actions: read
+env:
+  XMAKE_GLOBALDIR: D:\xmake_global
+  CROSSDESK_514_TEST: disposable-hosted-v1
+  CROSSDESK_SERVICE_E2E: isolated-406-v1
+  CROSSDESK_SOURCE_DIR: ${{ github.workspace }}
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify unchanged product source
+        run: |
+          git diff --exit-code 1f921a2339af64c7db1bb75a9a8d1ecb8e5a82de HEAD -- . ':!.github'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/download-artifact@v7
+        with:
+          name: issue-514-dev-candidates
+          run-id: 48573864840
+          github-token: ${{ github.token }}
+          path: compiled-candidates
+      - uses: actions/cache@v5
+        with:
+          path: D:\xmake_global\.xmake\packages
+          key: Windows-514-d642-admin-${{ github.run_id }}
+          restore-keys: |
+            Windows-xmake-deps-intel-
+      - uses: ./.github/actions/ensure-xmake
+        with:
+          minimum-version: '3.1.1'
+      - name: Build real native and machine fixtures with upstream build identity
+        run: |
+          xmake f -P .github/identity514 -p windows -a x64 -m release -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($target in 'native_migration_fixture','machine_fixture') {
+            xmake b -P .github/identity514 -vy $target
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - name: Prepare exact compiled packages and validate upgrade
+        run: |
+          & .github/identity514/prepare-built-candidate.ps1 -ArtifactDirectory compiled-candidates -CompiledCommit 1f921a2339af64c7db1bb75a9a8d1ecb8e5a82de
+          $fixture = @(Get-ChildItem $env:GITHUB_WORKSPACE -Recurse -File -Filter native_migration_fixture.exe)
+          if ($fixture.Count -ne 1) { throw 'Expected one native fixture' }
+          & $fixture[0].FullName "$env:RUNNER_TEMP/native-514"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & .github/identity514/upgrade.ps1 -Candidate installed-candidate -NativeFixture "$env:RUNNER_TEMP/native-514"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: issue-514-d642-migration-results
+          path: migration-results.json
+          if-no-files-found: ignore
+          retention-days: 7
+  service:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify unchanged product source
+        run: |
+          git diff --exit-code 1f921a2339af64c7db1bb75a9a8d1ecb8e5a82de HEAD -- . ':!.github'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/download-artifact@v7
+        with:
+          name: issue-514-dev-candidates
+          run-id: 48573864840
+          github-token: ${{ github.token }}
+          path: compiled-candidates
+      - uses: actions/cache@v5
+        with:
+          path: D:\xmake_global\.xmake\packages
+          key: Windows-514-d642-service-${{ github.run_id }}
+          restore-keys: |
+            Windows-514-service-
+            Windows-xmake-deps-intel-
+      - uses: ./.github/actions/ensure-xmake
+        with:
+          minimum-version: '3.1.1'
+      - name: Build real snapshot fixture with upstream build identity
+        run: |
+          xmake f -P .github/identity-sync -p windows -a x64 -m release -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake b -P .github/identity-sync -vy service_process_fixture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/checkout@v5
+        with:
+          repository: kunkundi/crossdesk-server
+          ref: a310809ff7104bb7983bc988e85942ab8b111ddb
+          path: .github/test-server
+          persist-credentials: false
+      - name: Build unmodified official server fixture
+        run: |
+          xmake f -P .github/test-server -p windows -a x64 -m release --cxflags=-DNOMINMAX -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake b -P .github/test-server -vy credential_server_fixture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Exact installed client with real SYSTEM GUI and A B public servers
+        run: |
+          $server = @(Get-ChildItem $env:GITHUB_WORKSPACE -Recurse -File -Filter credential_server_fixture.exe)
+          if ($server.Count -ne 1) { throw 'Expected freshly built official server fixture' }
+          try {
+            & .github/identity514/prepare-built-candidate.ps1 -ArtifactDirectory compiled-candidates -CompiledCommit 1f921a2339af64c7db1bb75a9a8d1ecb8e5a82de
+            . .github/identity-sync/register-public-test.ps1
+            & .github/identity-sync/service-smoke.ps1 -ClientDirectory installed-candidate -ServerFixture $server[0].FullName -ExpectedClientCommit 1f921a2339af64c7db1bb75a9a8d1ecb8e5a82de
+          } finally {
+            $safe = [ordered]@{}
+            $raw = if (Test-Path service-process-result.json) { Get-Content service-process-result.json -Raw | ConvertFrom-Json } else { $null }
+            foreach ($key in 'passed','gui_settings_hot_a_b_a','public_registered','public_self_hosted_restart_restored','real_gui_ipc','gui_exit_preserved_host','legacy_wait_cancel_restart','legacy_reuse_preserved_id','legacy_bound_a_b_a','legacy_explicit_new_kept_old_id','legacy_rejected_reuse_explicit_new','service_removed') {
+              $safe[$key] = $raw.$key -eq $true
+            }
+            Remove-Item Env:CROSSDESK_514_PUBLIC_IDENTITY -ErrorAction SilentlyContinue
+            $safe | ConvertTo-Json | Set-Content service-fixed-results.json
+          }
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: issue-514-d642-service-results
+          path: service-fixed-results.json
+          if-no-files-found: ignore
+          retention-days: 7
