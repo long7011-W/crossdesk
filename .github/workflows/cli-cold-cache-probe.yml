@@ -21,8 +21,6 @@ jobs:
       image: ${{ steps.image.outputs.version }}
     env:
       XMAKE_VERSION: '3.1.1'
-      XMAKE_GLOBALDIR: ${{ runner.temp }}/cli-cold-probe-global
-      XMAKE_PKG_INSTALLDIR: ${{ runner.temp }}/cli-cold-probe-packages
     steps:
       - uses: actions/checkout@v5
         with:
@@ -44,8 +42,12 @@ jobs:
             echo 'Runner image changed between cold and warm jobs' >&2
             exit 1
           fi
-          test ! -e "$XMAKE_PKG_INSTALLDIR"
-          test ! -e "$XMAKE_GLOBALDIR"
+          probe_packages="$RUNNER_TEMP/cli-cold-probe-packages"
+          probe_global="$RUNNER_TEMP/cli-cold-probe-global"
+          printf 'XMAKE_PKG_INSTALLDIR=%s\n' "$probe_packages" >> "$GITHUB_ENV"
+          printf 'XMAKE_GLOBALDIR=%s\n' "$probe_global" >> "$GITHUB_ENV"
+          test ! -e "$probe_packages"
+          test ! -e "$probe_global"
           git rev-parse HEAD > diagnostics/source.txt
           git -C deps/submodules/minirtc rev-parse HEAD > diagnostics/minirtc.txt
       - uses: xmake-io/github-action-setup-xmake@v1
