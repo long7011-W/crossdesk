@@ -1,4 +1,4 @@
-name: Intel Mac cold and warm cache probe
+name: Intel Mac CLI candidate cold and warm validation
 on:
   push:
     branches: [ci/cli-macos-cold-cache]
@@ -6,13 +6,93 @@ on:
 permissions:
   contents: read
 jobs:
-  cold:
-    uses: ./.github/workflows/cli-cold-cache-probe.yml
-    with:
-      warm: false
-  warm:
-    needs: cold
-    uses: ./.github/workflows/cli-cold-cache-probe.yml
-    with:
-      warm: true
-      expected_image: ${{ needs.cold.outputs.image }}
+  probe:
+    runs-on: macos-15-intel
+    timeout-minutes: 120
+    env:
+      XMAKE_VERSION: '3.1.1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Record source and isolate dependency directories
+        run: |
+          diagnostics="$RUNNER_TEMP/cli-ci-diagnostics"
+          packages="$RUNNER_TEMP/cli-cold-probe-packages"
+          global_dir="$RUNNER_TEMP/cli-cold-probe-global"
+          test ! -e "$packages"
+          test ! -e "$global_dir"
+          mkdir -p "$diagnostics"
+          printf 'DIAGNOSTICS_DIR=%s\n' "$diagnostics" >> "$GITHUB_ENV"
+          printf 'XMAKE_PKG_INSTALLDIR=%s\n' "$packages" >> "$GITHUB_ENV"
+          printf 'XMAKE_GLOBALDIR=%s\n' "$global_dir" >> "$GITHUB_ENV"
+          printf '%s\n' "$ImageVersion" > "$diagnostics/image.txt"
+          git rev-parse HEAD > "$diagnostics/source.txt"
+          git -C deps/submodules/minirtc rev-parse HEAD > "$diagnostics/minirtc.txt"
+      - uses: xmake-io/github-action-setup-xmake@v1
+        with:
+          xmake-version: ${{ env.XMAKE_VERSION }}
+      - name: Validate retry and error handling
+        run: python .github/scripts/test_configure_cli_dependencies.py
+      - name: Prepare production CLI configuration
+        run: |
+          python scripts/version.py check cli
+          sh apps/cli/scripts/prepare-deps.sh
+          xmake lua .github/scripts/cli-dependency-cache.lua macosx x86_64 "$RUNNER_TEMP/crossdesk-cli-config.lua"
+          test ! -d "$XMAKE_PKG_INSTALLDIR" || test -z "$(ls -A "$XMAKE_PKG_INSTALLDIR")"
+      - name: Cold configure with the candidate
+        timeout-minutes: 60
+        run: |
+          set -o pipefail
+          (
+            while true; do
+              date -u
+              ps -axo pid,ppid,pcpu,etime,comm | grep -E 'xmake|clang|cmake|ninja|meson|python|curl|git' || true
+              sleep 60
+            done
+          ) > "$DIAGNOSTICS_DIR/processes.log" &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true' EXIT
+          start=$SECONDS
+          python .github/scripts/configure_cli_dependencies.py --import="$RUNNER_TEMP/crossdesk-cli-config.lua" 2>&1 | tee "$DIAGNOSTICS_DIR/cold-configure.log"
+          echo "cold_configure_seconds=$((SECONDS-start))" > "$DIAGNOSTICS_DIR/timing.txt"
+      - name: Build and check the cold native CLI
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          xmake build -v crossdesk-cli 2>&1 | tee "$DIAGNOSTICS_DIR/cold-build.log"
+          codesign --force --sign - build/macosx/x86_64/release/crossdesk-cli
+          xmake run crossdesk-cli doctor --json > "$DIAGNOSTICS_DIR/cold-doctor.json"
+      - name: Reconfigure from fresh project settings while retaining dependencies
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          start=$SECONDS
+          python .github/scripts/configure_cli_dependencies.py -c --import="$RUNNER_TEMP/crossdesk-cli-config.lua" 2>&1 | tee "$DIAGNOSTICS_DIR/warm-configure.log"
+          echo "warm_configure_seconds=$((SECONDS-start))" >> "$DIAGNOSTICS_DIR/timing.txt"
+          python - <<'PY'
+          import os, re
+          from pathlib import Path
+          log = (Path(os.environ['DIAGNOSTICS_DIR']) / 'warm-configure.log').read_text()
+          log = re.sub(r'\x1b\[[0-9;]*m', '', log)
+          assert not re.search(r'=>\s+(install|download|clone)\s', log), 'Warm configure performed package installation; inspect diagnostics'
+          PY
+      - name: Build and check with reused dependencies
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          xmake build crossdesk-cli 2>&1 | tee "$DIAGNOSTICS_DIR/warm-build.log"
+          codesign --force --sign - build/macosx/x86_64/release/crossdesk-cli
+          xmake run crossdesk-cli doctor --json > "$DIAGNOSTICS_DIR/warm-doctor.json"
+      - name: Upload diagnostics only
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: cli-intel-candidate-diagnostics
+          path: ${{ runner.temp }}/cli-ci-diagnostics/
+          if-no-files-found: error
+          retention-days: 7
