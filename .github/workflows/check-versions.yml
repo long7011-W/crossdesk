@@ -2,6 +2,7 @@ name: Check component versions
 
 on:
   push:
+    branches: ["mcp", "dev"]
   pull_request:
   workflow_dispatch:
 
